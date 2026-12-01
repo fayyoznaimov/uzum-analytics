@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AdBotAction, AdBotStats, normalizeQuery } from '../../common/ad-bot';
-import { activeCapTests, activeFocus, AD_LADDER_DEFAULTS, AdLadderConfig, campaignLabel, colourTitle, formatLadderDetails, formatLadderReport, launchCampaigns, LadderCampaignSummary, LadderDecision, LadderKeyword, ladderCampaigns, ladderEnabled, ladderKey, planLadderBids } from '../../common/ad-ladder';
+import { activeCapTests, activeFocus, activeYield, AD_LADDER_DEFAULTS, AdLadderConfig, campaignLabel, colourTitle, formatLadderDetails, formatLadderReport, launchCampaigns, LadderCampaignSummary, LadderDecision, LadderKeyword, ladderCampaigns, ladderEnabled, ladderKey, planLadderBids } from '../../common/ad-ladder';
 import { shiftDay, tashkentDay } from '../../common/auto-pricing';
 import { emptyStreak, failureText, markNotified, recordFailure, recordSuccess, recoveryText } from '../../common/failure-alert';
 import { PrismaService } from '../../common/prisma.service';
@@ -165,7 +165,9 @@ export class AdLadderService {
       for (const test of tests) info.push(`тест потолка: ${campaignLabel(test.campaignId)}, ${titles.get(test.skuGroupId) ?? test.skuGroupId} «${test.query}» — топ-10 до ${test.cap.toLocaleString('ru-RU')} до ${test.until}, стоп при ДРР > ${test.maxDrr} %`);
       const focus = activeFocus(today).filter((row) => ids.has(row.campaignId));
       for (const row of focus) info.push(`акцент до ${row.until}: ${row.note} — потолок ДРР ${row.maxDrr} %`);
-      const decisions = planLadderBids(keywords, cfg, recent.keys, launch, undefined, tests, undefined, focus);
+      const yields = activeYield(today).filter((row) => ids.has(row.campaignId));
+      for (const row of yields) info.push(`уступка до ${row.until}: ${row.note} — ставка на минимум`);
+      const decisions = planLadderBids(keywords, cfg, recent.keys, launch, undefined, tests, undefined, focus, yields);
       const actions = decisions.map((row) => row.action).filter((row): row is AdBotAction => Boolean(row));
       let failed = 0;
       if (options.apply && actions.length) {

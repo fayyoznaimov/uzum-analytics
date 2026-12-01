@@ -148,7 +148,8 @@ export const AD_LADDER_FOCUS: LadderFocus[] = [
   { campaignId: '337334', maxDrr: 20, cap: 45_000, until: '2026-12-03', note: 'Сердечки: топ-10, ставка до 45 000' },
   // Тест 13–15.11.2026 (владелец 12.11): широкие фразы Сердечек — за 80 % охвата, ставка до 70 000; стоп по ДРР снят (AD_LADDER_LAUNCH_UNTIL).
   { campaignId: '337334', broadOnly: true, reach: 80, cap: 70_000, maxDrr: 20, until: '2026-11-15', note: 'Сердечки, тест: широкие фразы на 80 % охвата, ставка до 70 000' },
-  { campaignId: '332097', maxDrr: 15, until: '2026-12-03', note: 'сауна 100×150' },
+  // 01.12.2026 владелец («Да, всё три»): с 04.12 запросы про 100×150 отданы сауне (AD_LADDER_YIELD), её акцент продлён до 31.12.
+  { campaignId: '332097', maxDrr: 15, until: '2026-12-31', note: 'сауна 100×150' },
   { campaignId: '305122', query: BIG_SIZE_QUERY, maxDrr: 15, until: '2026-12-03', note: 'J471 100×150' },
   { campaignId: '305324', query: BIG_SIZE_QUERY, maxDrr: 15, until: '2026-12-03', note: 'J403 100×150' },
   // Новый плед 3624242, запуск 23.11.2026 («новый товар нужно запустить в топ»): топ-10 «плед» по лестнице кабинета ≈ 54 000,
@@ -160,6 +161,23 @@ export const AD_LADDER_FOCUS: LadderFocus[] = [
 
 export function activeFocus(today: string, table: LadderFocus[] = AD_LADDER_FOCUS): LadderFocus[] {
   return table.filter((row) => today <= row.until);
+}
+
+/**
+ * Уступка: фразы кампании, подходящие под query, с from по until (Ташкент, включительно) не держат в топ-10 — ставка на минимум,
+ * место отдано другой карточке (to). 01.12.2026 разбор продаж: сауна 2263224 упала с 15–19 до 6 шт в неделю, по «полотенце
+ * 100х150» она 35-я (23.11 была 2-й) — наверху свои же J403 (5-е место и 1-е рекламное) и J471, чьи 100×150 дешевле
+ * (109 900–139 000 против 139 000–159 000), а в выдаче их карточки показывают цену лицевого 55–60 тыс. До 03.12 эти фразы
+ * J471/J403 сами были в акценте. Владелец: «рекламу 100×150 после 03.12 отдать сауне» — «Да, всё три».
+ */
+export type LadderYield = { campaignId: string; query: RegExp; from: string; until: string; to: string; note: string };
+export const AD_LADDER_YIELD: LadderYield[] = [
+  { campaignId: '305122', query: BIG_SIZE_QUERY, from: '2026-12-04', until: '2026-12-31', to: 'сауне', note: 'J471: фразы про 100×150 отданы сауне' },
+  { campaignId: '305324', query: BIG_SIZE_QUERY, from: '2026-12-04', until: '2026-12-31', to: 'сауне', note: 'J403: фразы про 100×150 отданы сауне' },
+];
+
+export function activeYield(today: string, table: LadderYield[] = AD_LADDER_YIELD): LadderYield[] {
+  return table.filter((row) => row.from <= today && today <= row.until);
 }
 
 /** Акцент для фразы кампании: потолок ДРР, целевое место или охват и потолок ставки (наибольшие из подходящих); null — фраза не в акценте. */
@@ -339,7 +357,7 @@ export const ladderKey = (keyword: Pick<AdBotKeyword, 'campaignId' | 'skuGroupId
  * но расход разошёлся на четыре цвета, ни один не набрал порога данных (30 000), и проверка цвета молчала. Если запрос
  * в целом выше потолка, в топ-10 остаются только цвета, которые сами окупаются (есть продажи и их ДРР в пределах);
  * при ДРР запроса выше вдвое или расходе без продаж остальным — минимальная ставка. */
-export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = AD_LADDER_DEFAULTS, recent: Set<string> = new Set(), launch: Set<string> = new Set(), hold: Record<string, number> = AD_LADDER_HOLD_TOP, tests: LadderCapTest[] = [], narrow: Record<string, LadderNarrow> = AD_LADDER_NARROW, focus: LadderFocus[] = []): LadderDecision[] {
+export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = AD_LADDER_DEFAULTS, recent: Set<string> = new Set(), launch: Set<string> = new Set(), hold: Record<string, number> = AD_LADDER_HOLD_TOP, tests: LadderCapTest[] = [], narrow: Record<string, LadderNarrow> = AD_LADDER_NARROW, focus: LadderFocus[] = [], yields: LadderYield[] = []): LadderDecision[] {
   const decisions: LadderDecision[] = [];
   const byQuery = new Map<string, LadderKeyword[]>();
   for (const keyword of keywords) {
@@ -361,6 +379,7 @@ export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = 
     const placeName = focused?.reach ? `охват ${focused.reach} %` : place === cfg.topPosition ? 'топ-10' : `топ-${place}`;
     const classDrr = Math.max(cls.maxDrr ?? cfg.maxDrrPercent, focused?.maxDrr ?? 0);
     const judge = cls.noSaleSpend ? { ...cfg, noSaleSpend: cls.noSaleSpend } : cfg;
+    const yielded = yields.find((row) => row.campaignId === rows[0].campaignId && row.query.test(normalizeQuery(rows[0].query))) ?? null;
     const queryVerdict = exempt || rows.length < 2 ? none : ladderDrrVerdict(sumLadderStats(rows.map((row) => row.stats7)), classDrr, judge);
     const priced = rows
       .map((keyword) => {
@@ -387,7 +406,7 @@ export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = 
       // Цвет на тесте потолка держим в топ-10 до своего потолка, не считаясь с числом цветов класса.
       // Боевой — только если сама цена топ-10 не дороже потолка: иначе ставка упиралась бы в потолок и покупала 13–27 место
       // (Сердечки 31.10–02.11: 70 000 за «полотенце для рук» при топ-10 от 131 000). Запас 3 % потолком обрезать можно.
-      const isTop = !noStock && !verdict.blocked && (test ? top10.cpm <= test.cap : top10.cpm <= cls.cap && (chosen < cls.colors || top10.cpm <= cfg.cheapTop));
+      const isTop = !yielded && !noStock && !verdict.blocked && (test ? top10.cpm <= test.cap : top10.cpm <= cls.cap && (chosen < cls.colors || top10.cpm <= cfg.cheapTop));
       if (isTop) chosen++;
       const common = { campaignId: keyword.campaignId, campaignName: keyword.campaignName, skuGroupId: keyword.skuGroupId, groupTitle: keyword.skuGroupId, adId: keyword.adId, query: keyword.query, oldCpm: keyword.cpm, stopWords: keyword.stopWords };
       let next: number | null = null;
@@ -400,12 +419,13 @@ export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = 
           next = target;
           reason = `лестница: ${placeName} (${test ? `тест потолка ${fmt(test.cap)} до ${test.until}, стоп при ДРР > ${test.maxDrr} %` : cls.name}) стоит ${fmt(top10.cpm)}, позиция ${top10.position}; ${outOfTop ? `ставка была ниже ${placeName}` : 'была переплата'}`;
         }
-      } else if (noStock || verdict.severe) {
+      } else if (noStock || verdict.severe || yielded) {
         // ДРР выше потолка вдвое или расход без продаж — слово не окупается: ставка на минимум (выключает только владелец).
         // Нет размера в наличии — клики пустые, снижаем и в паузу после правки: на минимуме объявление больше не дёргается.
-        if (keyword.cpm > cfg.minBid && (noStock || !cooling)) {
+        // Уступка (AD_LADDER_YIELD) — фраза отдана другой карточке: тоже минимум.
+        if (keyword.cpm > cfg.minBid && (noStock || yielded || !cooling)) {
           next = cfg.minBid;
-          reason = `лестница: ${noStock ?? verdict.blocked} — ставка на минимум`;
+          reason = `лестница: ${noStock ?? (yielded ? `запрос отдан ${yielded.to} до ${yielded.until}` : verdict.blocked)} — ставка на минимум`;
         }
       } else {
         const belowTop = top10.cpm - cfg.rounding;
