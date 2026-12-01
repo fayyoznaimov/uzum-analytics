@@ -52,6 +52,22 @@ describe('итоги в Telegram: периоды', () => {
       { label: 'штрафы приёмки', amount: 30_000 },
       { label: 'прочие удержания Uzum', amount: 12_000 },
     ]);
+    // Так приходит с сервера 30.11.2026: код латиницей в верхнем регистре, подписи по-узбекски.
+    expect(groupOtherFees([
+      { code: 'C000007', label: 'Qabul qilish vaqtida omborda № 110004240868 yuk xati bo‘yicha farqlar (Mahsulot yetishmasligi) uchun jarima', amount: 270_000 },
+      { code: 'С000004', label: '1006756961 - sonli yukxat boʻyicha yigʻilgan qaytarishni saqlash xizmatlari uchun toʻlov', amount: 1_500 },
+    ])).toEqual([{ label: 'штрафы приёмки', amount: 270_000 }, { label: 'хранение', amount: 1_500 }]);
+    expect(groupOtherFees([
+      { code: 'С000003', label: 'Оплата за услуги хранения', amount: 300_000 },
+      { code: 'С000004', label: 'Оплата за услуги хранения собранного возврата по накладной №', amount: 1_500 },
+      { code: 'C000007', label: 'Штраф за расхождения (Недостача) при приемке', amount: 30_000 },
+      { code: 'X1', label: 'Фотостудия', amount: 50_000 },
+    ], 12_000)).toEqual([
+      { label: 'хранение', amount: 301_500 },
+      { label: 'прочие сборы Uzum', amount: 50_000 },
+      { label: 'штрафы приёмки', amount: 30_000 },
+      { label: 'прочие удержания Uzum', amount: 12_000 },
+    ]);
   });
 });
 

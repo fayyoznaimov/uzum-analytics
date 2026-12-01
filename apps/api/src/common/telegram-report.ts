@@ -67,10 +67,11 @@ export function groupOtherFees(rows: ReportFeeRow[], residual = 0): Array<{ labe
   const groups = new Map<string, number>();
   const add = (label: string, amount: number) => { if (amount) groups.set(label, (groups.get(label) ?? 0) + amount); };
   for (const row of rows) {
-    const code = String(row.code || '').replace(/^[СC]/, 'C');
-    const text = `${code} ${row.label}`.toLowerCase();
-    if (/^c00000[34]\b/.test(code) || text.includes('хранени')) add('хранение', row.amount);
-    else if (/^c000007\b/.test(code) || text.includes('штраф')) add('штрафы приёмки', row.amount);
+    // Код бывает латиницей и кириллицей (C000007 / С000004), подпись — по-русски или по-узбекски («jarima», «saqlash»).
+    const code = String(row.code || '').trim().replace(/^[СсCc]/, 'c').toLowerCase();
+    const text = String(row.label || '').toLowerCase();
+    if (/^c00000[34]$/.test(code) || /хранени|saqlash/.test(text)) add('хранение', row.amount);
+    else if (/^c000007$/.test(code) || /штраф|jarima/.test(text)) add('штрафы приёмки', row.amount);
     else add('прочие сборы Uzum', row.amount);
   }
   add('прочие удержания Uzum', residual);
