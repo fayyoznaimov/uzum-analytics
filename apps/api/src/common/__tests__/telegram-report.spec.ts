@@ -57,17 +57,11 @@ describe('итоги в Telegram: периоды', () => {
       { code: 'C000007', label: 'Qabul qilish vaqtida omborda № 110004240868 yuk xati bo‘yicha farqlar (Mahsulot yetishmasligi) uchun jarima', amount: 270_000 },
       { code: 'С000004', label: '1006756961 - sonli yukxat boʻyicha yigʻilgan qaytarishni saqlash xizmatlari uchun toʻlov', amount: 1_500 },
     ])).toEqual([{ label: 'штрафы приёмки', amount: 270_000 }, { label: 'хранение', amount: 1_500 }]);
+    // Неделя 23–29.11.2026: «Asosiy xizmat» (код У00019) — основная услуга Uzum, 330 000.
     expect(groupOtherFees([
-      { code: 'С000003', label: 'Оплата за услуги хранения', amount: 300_000 },
-      { code: 'С000004', label: 'Оплата за услуги хранения собранного возврата по накладной №', amount: 1_500 },
-      { code: 'C000007', label: 'Штраф за расхождения (Недостача) при приемке', amount: 30_000 },
-      { code: 'X1', label: 'Фотостудия', amount: 50_000 },
-    ], 12_000)).toEqual([
-      { label: 'хранение', amount: 301_500 },
-      { label: 'прочие сборы Uzum', amount: 50_000 },
-      { label: 'штрафы приёмки', amount: 30_000 },
-      { label: 'прочие удержания Uzum', amount: 12_000 },
-    ]);
+      { code: 'У00019', label: 'Asosiy xizmat', amount: 330_000 },
+      { code: 'С000003', label: "Saqlash xizmatlari uchun to'lov", amount: 96_960 },
+    ])).toEqual([{ label: 'основная услуга Uzum', amount: 330_000 }, { label: 'хранение', amount: 96_960 }]);
   });
 });
 
@@ -80,7 +74,7 @@ describe('итоги в Telegram: текст', () => {
       '📊 Итоги дня 30.11 (пн)',
       'Заказали: 42 шт на 4,6 млн',
       'Выкупили: 35 шт на 3,9 млн, к выплате 2,8 млн',
-      'Возвраты: 2 шт на 180 тыс.',
+      'Возвраты: 2 шт',
       '',
       'Расходы: 2,87 млн',
       '• себестоимость 1,5 млн',

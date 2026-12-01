@@ -72,6 +72,7 @@ export function groupOtherFees(rows: ReportFeeRow[], residual = 0): Array<{ labe
     const text = String(row.label || '').toLowerCase();
     if (/^c00000[34]$/.test(code) || /хранени|saqlash/.test(text)) add('хранение', row.amount);
     else if (/^c000007$/.test(code) || /штраф|jarima/.test(text)) add('штрафы приёмки', row.amount);
+    else if (/asosiy xizmat|основная услуга/.test(text)) add('основная услуга Uzum', row.amount);
     else add('прочие сборы Uzum', row.amount);
   }
   add('прочие удержания Uzum', residual);
@@ -97,7 +98,8 @@ export function formatPeriodReport(input: ReportInput): string {
   lines.push(`Заказали: ${s.ordered.units} шт на ${shortMoney(s.ordered.revenue)}`);
   const bought = `Выкупили: ${s.bought.units} шт на ${shortMoney(s.bought.revenue)}, к выплате ${shortMoney(s.bought.payout)}`;
   lines.push(bought);
-  if (s.returns.units > 0) lines.push(`Возвраты: ${s.returns.units} шт на ${shortMoney(s.returns.amount)}`);
+  // returns.amount — возврат логистического сбора Uzum, а не стоимость товара, поэтому только штуки.
+  if (s.returns.units > 0) lines.push(`Возвраты: ${s.returns.units} шт`);
   const d = input.delta;
   if (d && (d.units !== null || d.revenue !== null)) {
     const parts = [d.units !== null ? `выкуп ${signedPct(d.units)}` : null, d.revenue !== null ? `выручка ${signedPct(d.revenue)}` : null].filter(Boolean);
