@@ -2,9 +2,16 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { IntegrationType } from '@prisma/client';
 import { PrismaService } from '../../common/prisma.service';
+import { buildMiniAppSummary } from '../../common/telegram-miniapp';
+import { formatPeriodReport, reportRange, ReportKind, reportsDue } from '../../common/telegram-report';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 
+/**
+ * Итоги в Telegram в «Время ежедневного отчёта» (Настройки → Telegram, по умолчанию 09:00 Ташкент): каждый день — вчера,
+ * по понедельникам ещё прошлая неделя, 1-го числа — прошлый месяц (common/telegram-report.ts). Каждый отчёт уходит один раз:
+ * отметка в NotificationLog ставится только после отправки. Выключатель — «Ежедневный отчёт» (notifyDailyDigest).
+ */
 @Injectable()
 export class DigestService {
   private readonly logger = new Logger(DigestService.name);
@@ -29,35 +36,40 @@ export class DigestService {
       const { date, time } = this.tashkentParts();
       const configured = String(telegram.metadata?.dailyDigestTime || '09:00');
       if (time !== configured) return;
-      const dedupeKey = `daily-digest:${date}`;
-      if (await this.prisma.notificationLog.findUnique({ where: { dedupeKey } })) return;
-
-      const data: any = await this.dashboard.overview({ from: date, to: date, compare: false });
-      if (data?.empty) return;
-      const m = data.metrics;
-      const money = (value: number) => Math.round(value).toLocaleString('ru-RU');
-      const configuredHoldDays = Number(data.payoutForecast?.holdDays);
-      const holdDaysLabel = Number.isFinite(configuredHoldDays)
-        ? `${Math.max(0, Math.trunc(configuredHoldDays))} дн.`
-        : 'по настройке';
-      const message = [
-        `📊 ${data.shop?.name || 'Uzum Analytics'} — отчёт за ${date}`,
-        `Заказано товаров: ${m.orderedUnits} шт.`,
-        `Оплачено: ${m.paidUnits} шт. на ${money(m.revenue)} сум`,
-        `Ждут оплаты: ${m.waitingUnits} шт. на ${money(m.waitingRevenue)} сум`,
-        `К выплате: ${money(m.payout)} сум`,
-        `Чистая прибыль: ${money(m.profit)} сум`,
-        `Комиссия МП: ${money(m.commission)} сум (${Number(m.commissionPercent).toFixed(1)}%)`,
-        `Логистика Uzum: ${money(m.marketplaceLogistics)} сум`,
-        `Уже в корзине вывода: ${money(data.payoutForecast?.summary?.availableToWithdraw || 0)} сум`,
-        `В удержании ${holdDaysLabel}: ${money(data.payoutForecast?.summary?.inReturnHold || 0)} сум`,
-        `По графику сегодня: ${money(data.payoutForecast?.summary?.dueToday || 0)} сум`,
-        `По графику за 7 дней: ${money(data.payoutForecast?.summary?.next7Days || 0)} сум`,
-      ].join('\n');
-      await this.integrations.notifyTelegram(message, 'notifyDailyDigest');
-      await this.prisma.notificationLog.create({ data: { type: 'DAILY_DIGEST', dedupeKey, payload: { date } } });
+      for (const kind of reportsDue(date)) {
+        try {
+          await this.periodReport(kind, { send: true, today: date });
+        } catch (error: any) {
+          this.logger.error(`Отчёт «${kind}» не отправлен: ${error?.message || error}`);
+        }
+      }
     } catch (error: any) {
       this.logger.error(`Daily digest failed: ${error?.message || error}`);
     }
+  }
+
+  /** Отчёт за закрытый период. send: false — только текст (проверка без отправки). */
+  async periodReport(kind: ReportKind, options: { send?: boolean; today?: string } = {}) {
+    const today = options.today || this.tashkentParts().date;
+    const range = reportRange(kind, today);
+    const dedupeKey = `period-report:${kind}:${range.from}`;
+    if (options.send && await this.prisma.notificationLog.findUnique({ where: { dedupeKey } })) return { range, sent: false, text: null, skipped: 'уже отправлен' };
+    const overview: any = await this.dashboard.overview({ from: range.from, to: range.to, compare: kind === 'day' ? 'false' : 'true' });
+    if (overview?.empty) return { range, sent: false, text: null, skipped: 'нет данных' };
+    const summary = buildMiniAppSummary(overview, { key: kind === 'day' ? 'yesterday' : kind, from: range.from, to: range.to, title: range.title });
+    const deltas = overview?.comparison?.deltas;
+    const pick = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : null);
+    const text = formatPeriodReport({
+      range,
+      summary,
+      fees: Array.isArray(overview?.otherFees?.breakdown) ? overview.otherFees.breakdown.map((row: any) => ({ code: String(row?.code || ''), label: String(row?.label || ''), amount: Number(row?.amount) || 0 })) : [],
+      deductions: Number(overview?.metrics?.otherMarketplaceDeductions) || 0,
+      delta: deltas ? { units: pick(deltas.units), revenue: pick(deltas.revenue), profit: pick(deltas.profit) } : null,
+    });
+    if (!options.send) return { range, sent: false, text, skipped: null };
+    const sent = await this.integrations.notifyTelegram(text, 'notifyDailyDigest');
+    if (sent === false) return { range, sent: false, text, skipped: 'Telegram не принял сообщение' };
+    await this.prisma.notificationLog.create({ data: { type: kind === 'day' ? 'DAILY_DIGEST' : kind === 'week' ? 'WEEKLY_DIGEST' : 'MONTHLY_DIGEST', dedupeKey, payload: { from: range.from, to: range.to } } });
+    return { range, sent: true, text, skipped: null };
   }
 }
