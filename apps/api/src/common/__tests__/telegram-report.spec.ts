@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildMiniAppSummary } from '../telegram-miniapp';
-import { formatPeriodReport, groupOtherFees, reportRange, reportsDue, shortMoney } from '../telegram-report';
+import { formatPeriodReport, groupOtherFees, reportRange, reportsDue, shortMoney, summarizeWaiting } from '../telegram-report';
 
 const overview = (metrics: Record<string, unknown>, advertising: Record<string, unknown> = {}) => ({
   shop: { name: 'Parisa Home' },
@@ -96,6 +96,27 @@ describe('итоги в Telegram: текст', () => {
     const unknown = formatPeriodReport({ range: reportRange('day', '2026-12-01'), summary: summaryOf({ profit: null, profitKnown: false, realizedMissingCostItems: 3 }), fees: [], deductions: 0 });
     expect(unknown).toContain('Прибыль: не рассчитана — позиций без себестоимости: 3');
     expect(unknown).not.toMatch(/Прибыль: 0/);
+  });
+
+  it('день: сколько заказов ждут выкупа сейчас, не только за день отчёта', () => {
+    const now = new Date('2026-12-01T09:00:00+05:00');
+    const waiting = summarizeWaiting([
+      { units: 2, revenue: 200_000, payout: 140_000, payoutReported: true, orderedAt: new Date('2026-11-30T15:00:00+05:00') },
+      { units: 1, revenue: 109_900, payout: 77_000, payoutReported: true, orderedAt: new Date('2026-11-20T10:00:00+05:00') },
+    ], now);
+    expect(waiting).toEqual({ orders: 2, units: 3, revenue: 309_900, payout: 217_000, staleUnits: 1, staleDays: 7 });
+    const text = formatPeriodReport({ range: reportRange('day', '2026-12-01'), summary: summaryOf({ profit: 950_000, profitKnown: true }), waiting, fees: [], deductions: 0 });
+    expect(text.split('\n').slice(1, 5)).toEqual([
+      'Заказали: 42 шт на 4,6 млн',
+      'Выкупили: 35 шт на 3,9 млн, к выплате 2,8 млн',
+      'Возвраты: 2 шт',
+      'Ждут выкупа сейчас: 3 шт на 310 тыс., к выплате 217 тыс. (из них дольше 7 дней — 1 шт)',
+    ]);
+    // Uzum ещё не сообщил выплату хотя бы по одному заказу — неполную сумму к выплате не печатаем.
+    const partial = summarizeWaiting([{ units: 1, revenue: 59_900, payout: 0, payoutReported: false, orderedAt: now }], now);
+    expect(partial.payout).toBeNull();
+    expect(formatPeriodReport({ range: reportRange('day', '2026-12-01'), summary: summaryOf({}), waiting: partial, fees: [], deductions: 0 })).toContain('Ждут выкупа сейчас: 1 шт на 60 тыс.\n');
+    expect(formatPeriodReport({ range: reportRange('day', '2026-12-01'), summary: summaryOf({}), waiting: summarizeWaiting([], now), fees: [], deductions: 0 })).not.toContain('Ждут выкупа');
   });
 
   it('неделя: сравнение с прошлой и средние в день', () => {

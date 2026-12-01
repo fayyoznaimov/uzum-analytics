@@ -1,9 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { IntegrationType } from '@prisma/client';
+import { classifyStoredOrder } from '../../common/order-state';
 import { PrismaService } from '../../common/prisma.service';
 import { buildMiniAppSummary } from '../../common/telegram-miniapp';
-import { formatPeriodReport, reportRange, ReportKind, reportsDue } from '../../common/telegram-report';
+import { formatPeriodReport, reportRange, ReportKind, reportsDue, summarizeWaiting } from '../../common/telegram-report';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 
@@ -62,6 +63,7 @@ export class DigestService {
     const text = formatPeriodReport({
       range,
       summary,
+      waiting: kind === 'day' ? await this.waitingNow() : null,
       fees: Array.isArray(overview?.otherFees?.breakdown) ? overview.otherFees.breakdown.map((row: any) => ({ code: String(row?.code || ''), label: String(row?.label || ''), amount: Number(row?.amount) || 0 })) : [],
       deductions: Number(overview?.metrics?.otherMarketplaceDeductions) || 0,
       delta: deltas ? { units: pick(deltas.units), revenue: pick(deltas.revenue), profit: pick(deltas.profit) } : null,
@@ -71,5 +73,21 @@ export class DigestService {
     if (sent === false) return { range, sent: false, text, skipped: 'Telegram не принял сообщение' };
     await this.prisma.notificationLog.create({ data: { type: kind === 'day' ? 'DAILY_DIGEST' : kind === 'week' ? 'WEEKLY_DIGEST' : 'MONTHLY_DIGEST', dedupeKey, payload: { from: range.from, to: range.to } } });
     return { range, sent: true, text, skipped: null };
+  }
+
+  /** Заказы, которые ждут выкупа сейчас (WAITING), за 150 дней — то же окно, что у «зависших» заказов в панели. */
+  private async waitingNow() {
+    const shop = await this.prisma.shop.findFirst({ where: { isActive: true }, select: { id: true } });
+    if (!shop) return null;
+    const orders = await this.prisma.order.findMany({
+      where: { shopId: shop.id, issuedAt: null, orderedAt: { gte: new Date(Date.now() - 150 * 86_400_000) } },
+      select: { status: true, state: true, paidAt: true, returnedUnits: true, orderedAt: true, grossRevenue: true, payout: true, payoutReported: true, items: { select: { quantity: true } } },
+    });
+    const rows = orders.flatMap((order: any) => {
+      const units = order.items.reduce((sum: number, item: any) => sum + item.quantity, 0);
+      const state = classifyStoredOrder({ status: order.status, state: order.state, paidAt: order.paidAt, amount: units, amountReturns: order.returnedUnits });
+      return state === 'WAITING' ? [{ units, revenue: Number(order.grossRevenue), payout: Number(order.payout), payoutReported: Boolean(order.payoutReported), orderedAt: order.orderedAt }] : [];
+    });
+    return summarizeWaiting(rows);
   }
 }

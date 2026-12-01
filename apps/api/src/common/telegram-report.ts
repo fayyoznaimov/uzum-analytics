@@ -79,9 +79,32 @@ export function groupOtherFees(rows: ReportFeeRow[], residual = 0): Array<{ labe
   return [...groups.entries()].map(([label, amount]) => ({ label, amount })).filter((row) => Math.abs(row.amount) >= 1).sort((a, b) => b.amount - a.amount);
 }
 
+export type WaitingOrderRow = { units: number; revenue: number; payout: number; payoutReported: boolean; orderedAt: Date | null };
+export type WaitingSummary = { orders: number; units: number; revenue: number; payout: number | null; staleUnits: number; staleDays: number };
+
+/**
+ * Заказы, которые ждут выкупа прямо сейчас (состояние WAITING), — не только заказы дня отчёта. 01.12.2026 владелец:
+ * «добавить, сколько заказов ожидают оплаты, помимо сегодняшних заказов». К выплате — только если Uzum сообщил выплату
+ * по каждому такому заказу, иначе сумма была бы неполной. «Дольше 7 дней» — как в панели: на 8-й день Uzum обычно
+ * снимает бронь.
+ */
+export function summarizeWaiting(rows: WaitingOrderRow[], now: Date = new Date(), staleDays = 7): WaitingSummary {
+  const cutoff = now.getTime() - staleDays * 86_400_000;
+  return {
+    orders: rows.length,
+    units: rows.reduce((total, row) => total + row.units, 0),
+    revenue: rows.reduce((total, row) => total + row.revenue, 0),
+    payout: rows.every((row) => row.payoutReported) ? rows.reduce((total, row) => total + row.payout, 0) : null,
+    staleUnits: rows.filter((row) => row.orderedAt && row.orderedAt.getTime() < cutoff).reduce((total, row) => total + row.units, 0),
+    staleDays,
+  };
+}
+
 export type ReportInput = {
   range: ReportRange;
   summary: MiniAppSummary;
+  /** Ждут выкупа сейчас (все такие заказы, не только за день отчёта); null — не показываем. */
+  waiting?: WaitingSummary | null;
   /** overview.otherFees.breakdown — хранение, штрафы, доп. услуги. */
   fees: ReportFeeRow[];
   /** Прочие удержания из выплаты заказов (overview.metrics.otherMarketplaceDeductions). */
@@ -100,6 +123,12 @@ export function formatPeriodReport(input: ReportInput): string {
   lines.push(bought);
   // returns.amount — возврат логистического сбора Uzum, а не стоимость товара, поэтому только штуки.
   if (s.returns.units > 0) lines.push(`Возвраты: ${s.returns.units} шт`);
+  const w = input.waiting;
+  if (w && w.units > 0) {
+    const payout = w.payout !== null ? `, к выплате ${shortMoney(w.payout)}` : '';
+    const stale = w.staleUnits > 0 ? ` (из них дольше ${w.staleDays} дней — ${w.staleUnits} шт)` : '';
+    lines.push(`Ждут выкупа сейчас: ${w.units} шт на ${shortMoney(w.revenue)}${payout}${stale}`);
+  }
   const d = input.delta;
   if (d && (d.units !== null || d.revenue !== null)) {
     const parts = [d.units !== null ? `выкуп ${signedPct(d.units)}` : null, d.revenue !== null ? `выручка ${signedPct(d.revenue)}` : null].filter(Boolean);
