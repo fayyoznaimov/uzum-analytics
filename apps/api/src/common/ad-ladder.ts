@@ -453,7 +453,13 @@ export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = 
       const { keyword, steps, top10, full, target, verdict, test, proven, noStock } = row;
       const base = { keyword, top10, full, positionBefore: steps.length ? positionForBid(steps, keyword.cpm) : null, drr: verdict.drr, blocked: verdict.blocked, noStock, yielded: yielded?.to ?? null };
       if (!top10 || target === null) {
-        decisions.push({ ...base, role: 'no-ladder', target: null, positionAfter: base.positionBefore, action: null });
+        // Без лестницы: цвет без остатка и фраза, отданная органике или другой карточке, всё равно идут на минимум — их лестницу
+        // сервис и не читает (05.12.2026: меньше запросов к кабинету, за которые Cloudflare закрывает серверу доступ).
+        const free = noStock ?? (yielded ? `запрос отдан ${yielded.to} до ${yielded.until}` : null);
+        const action: AdBotAction | null = free && keyword.cpm > cfg.minBid
+          ? { campaignId: keyword.campaignId, campaignName: keyword.campaignName, skuGroupId: keyword.skuGroupId, groupTitle: keyword.skuGroupId, adId: keyword.adId, query: keyword.query, oldCpm: keyword.cpm, stopWords: keyword.stopWords, kind: 'LOWER', newCpm: cfg.minBid, reason: `лестница: ${free} — ставка на минимум` }
+          : null;
+        decisions.push({ ...base, role: free ? 'other' : 'no-ladder', target: null, positionAfter: base.positionBefore, action });
         continue;
       }
       // Цвет на тесте потолка держим в топ-10 до своего потолка, не считаясь с числом цветов класса.

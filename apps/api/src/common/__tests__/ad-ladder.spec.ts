@@ -316,6 +316,12 @@ describe('лестница ставок', () => {
     // В подробностях такой запрос не числится «топ-10 дороже потолка».
     expect(plan[0].yielded).toBe('органике (карточка 4-я без рекламы, 05.12)');
     expect(formatLadderDetails(plan)).not.toContain('дороже потолка');
+    // Лестницу таких фраз сервис не читает (меньше запросов к кабинету) — без неё ставка всё равно идёт на минимум.
+    const blind = planLadderBids([{ ...chrome, ladder: null }, { ...milk, cpm: 9_500, ladder: null }], undefined, undefined, undefined, undefined, [], undefined, [], yields);
+    expect(blind.map((row) => [row.role, row.action?.newCpm ?? null])).toEqual([['other', 9_500], ['other', null]]);
+    expect(blind[0].action?.reason).toBe(plan[0].action?.reason);
+    // Без лестницы и без уступки — по-прежнему «лестница не получена», ставку не трогаем.
+    expect(planLadderBids([{ ...chrome, campaignId: '305122', ladder: null }], undefined, undefined, undefined, undefined, [], undefined, [], yields)[0]).toMatchObject({ role: 'no-ladder', action: null });
     // Тот же запрос у другой карточки (J471 там 53-я органикой) и похожий запрос HAVANA — без изменений.
     expect(planLadderBids([{ ...chrome, campaignId: '305122' }], undefined, undefined, undefined, undefined, [], undefined, [], yields)[0]).toMatchObject({ role: 'top' });
     expect(planLadderBids([{ ...chrome, query: 'sochiq yuz va hammom uchun' }], undefined, undefined, undefined, undefined, [], undefined, [], yields)[0]).toMatchObject({ role: 'top' });

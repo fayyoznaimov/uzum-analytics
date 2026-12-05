@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AdBotAction, AdBotStats, normalizeQuery } from '../../common/ad-bot';
-import { activeCapTests, activeFocus, activeYield, AD_LADDER_DEFAULTS, AdLadderConfig, campaignLabel, colourTitle, formatLadderDetails, formatLadderReport, launchCampaigns, LadderCampaignSummary, LadderDecision, LadderKeyword, ladderCampaigns, ladderEnabled, ladderKey, planLadderBids } from '../../common/ad-ladder';
+import { activeCapTests, activeFocus, activeYield, AD_LADDER_DEFAULTS, AdLadderConfig, campaignLabel, colourStockBlock, colourTitle, formatLadderDetails, formatLadderReport, launchCampaigns, LadderCampaignSummary, LadderDecision, LadderKeyword, ladderCampaigns, ladderEnabled, ladderKey, planLadderBids } from '../../common/ad-ladder';
 import { shiftDay, tashkentDay } from '../../common/auto-pricing';
 import { emptyStreak, failureText, markNotified, recordFailure, recordSuccess, recoveryText } from '../../common/failure-alert';
 import { PrismaService } from '../../common/prisma.service';
@@ -110,20 +110,34 @@ export class AdLadderService {
       const notes: string[] = [];
       const info: string[] = [];
       for (const id of ids) if (!campaigns.some((row) => row.id === id)) notes.push(`кампания ${campaignLabel(id)} не активна — пропущена`);
+      const cfg = this.config();
+      const yields = activeYield(today).filter((row) => ids.has(row.campaignId));
+      const loaded: Array<{ campaignId: string; keyword: Awaited<ReturnType<AdBotService['loadKeywords']>>[number] }> = [];
+      for (const campaign of campaigns) for (const keyword of await this.adBot.loadKeywords(campaign)) loaded.push({ campaignId: campaign.id, keyword });
+      // Остатки цветов по размерам: цвет без размера запроса в наличии в топ-10 не держим (common/ad-ladder.ts → colourStockBlock).
+      const skus = await this.adBot.colourSkus([...new Set(loaded.map((row) => row.keyword.skuGroupId))]).catch((error: any) => {
+        notes.push(`остатки цветов не получены — наличие размеров не проверялось (${String(error?.message || error).slice(0, 100)})`);
+        return null;
+      });
       const keywords: LadderKeyword[] = [];
       const byCampaign = new Map<string, LadderKeyword[]>();
       const ladderErrors: string[] = [];
-      for (const campaign of campaigns) {
-        for (const keyword of await this.adBot.loadKeywords(campaign)) {
-          const ladder = await this.autoBidder.ladder(keyword).catch((error: any) => {
-            ladderErrors.push(`«${keyword.query}»: ${String(error?.message || error).slice(0, 100)}`);
-            return null;
-          });
-          const row: LadderKeyword = { ...keyword, ladder };
-          keywords.push(row);
-          byCampaign.set(campaign.id, [...(byCampaign.get(campaign.id) ?? []), row]);
-        }
+      let skipped = 0;
+      for (const { campaignId, keyword } of loaded) {
+        const colourSkus = skus?.get(keyword.skuGroupId) ?? null;
+        // Фраза, отданная органике или другой карточке, и цвет без остатка идут на минимум без лестницы — её не читаем:
+        // 400–600 запросов к кабинету в час и были причиной, по которой Cloudflare закрывал серверу доступ.
+        const free = yields.some((row) => row.campaignId === keyword.campaignId && row.query.test(normalizeQuery(keyword.query))) || Boolean(colourStockBlock(keyword.query, colourSkus, cfg.minStock));
+        if (free) skipped++;
+        const ladder = free ? null : await this.autoBidder.ladder(keyword).catch((error: any) => {
+          ladderErrors.push(`«${keyword.query}»: ${String(error?.message || error).slice(0, 100)}`);
+          return null;
+        });
+        const row: LadderKeyword = { ...keyword, ladder, skus: colourSkus };
+        keywords.push(row);
+        byCampaign.set(campaignId, [...(byCampaign.get(campaignId) ?? []), row]);
       }
+      if (skipped) info.push(`лестница кабинета не читалась по ${skipped} из ${loaded.length} объявлений: они и так на минимуме (органика, уступка, нет остатка)`);
       // Статистика слов из Cube (ключ «цвет|запрос», все id объявления — Uzum пересоздаёт его при каждой правке):
       // 7 дней — для ДРР слова и кампании, с понедельника — для недельного бюджета. Нет данных — правила ДРР молчат.
       const statKey = (row: { skuGroupId: string; query: string }) => `${row.skuGroupId}|${normalizeQuery(row.query)}`;
@@ -135,12 +149,6 @@ export class AdLadderService {
       });
       const statsWeek = await this.adBot.keywordStatsByKey(sellerId, keywords, monday, today).catch(() => null);
       for (const row of keywords) row.stats7 = stats7?.get(statKey(row)) ?? null;
-      // Остатки цветов по размерам: цвет без размера запроса в наличии в топ-10 не держим (common/ad-ladder.ts → colourStockBlock).
-      const skus = await this.adBot.colourSkus([...new Set(keywords.map((row) => row.skuGroupId))]).catch((error: any) => {
-        notes.push(`остатки цветов не получены — наличие размеров не проверялось (${String(error?.message || error).slice(0, 100)})`);
-        return null;
-      });
-      for (const row of keywords) row.skus = skus?.get(row.skuGroupId) ?? null;
       if (ladderErrors.length) {
         notes.push(`лестница кабинета не получена по ${ladderErrors.length} фразам (${ladderErrors[0]})`);
         info.push(...ladderErrors);
@@ -157,7 +165,6 @@ export class AdLadderService {
           weekSpend: sum(statsWeek, 'spend'), weeklyBudget: Number(campaign.budgetConfig?.weeklyAmount) || null, daysPassed: (dow + 6) % 7,
         };
       });
-      const cfg = this.config();
       const recent = await this.recentKeys([...ids], cfg.cooldownHours);
       const launch = launchCampaigns(today);
       for (const id of launch) if (ids.has(id)) info.push(`кампания ${campaignLabel(id)}: льгота запуска — ДРР не проверяется`);
@@ -165,7 +172,6 @@ export class AdLadderService {
       for (const test of tests) info.push(`тест потолка: ${campaignLabel(test.campaignId)}, ${titles.get(test.skuGroupId) ?? test.skuGroupId} «${test.query}» — топ-10 до ${test.cap.toLocaleString('ru-RU')} до ${test.until}, стоп при ДРР > ${test.maxDrr} %`);
       const focus = activeFocus(today).filter((row) => ids.has(row.campaignId));
       for (const row of focus) info.push(`акцент до ${row.until}: ${row.note} — потолок ДРР ${row.maxDrr} %`);
-      const yields = activeYield(today).filter((row) => ids.has(row.campaignId));
       const organicYields = yields.filter((row) => row.to.startsWith('органике'));
       for (const row of yields) if (!organicYields.includes(row)) info.push(`уступка до ${row.until}: ${row.note} — ставка на минимум`);
       if (organicYields.length) info.push(`органика: ${organicYields.length} пар «карточка + запрос» в топ-10 без рекламы — их реклама на минимуме до ${organicYields[0].until}`);
