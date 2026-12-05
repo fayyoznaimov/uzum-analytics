@@ -110,6 +110,14 @@ export function ladderUrl(template: string, keyword: { campaignId: string; adId:
     .replace('{cpm}', encodeURIComponent(String(Math.round(keyword.cpm))));
 }
 
+/**
+ * Место по проценту показов. До ~30.11.2026 кабинет присылал у каждой ступени и position, и всегда одной и той же парой
+ * (100 % — 4-е, 90 % — 5-е, 80 % — 7-е, 70 % — 9-е, …, во всех снятых лестницах с 16.10). С 30.11.2026 Uzum отдаёт
+ * только { cpm, impressionPercent, isRecommended }: без места лестница не находила «топ-10» ни на одной фразе и пять
+ * дней не делала ни одной правки (журнал: «правок 0» в каждом прогоне с 30.11 18:30). Место восстанавливаем по проценту.
+ */
+export const REACH_POSITION: Record<number, number> = { 100: 4, 90: 5, 80: 7, 70: 9, 60: 13, 50: 19, 40: 27, 30: 39, 20: 51 };
+
 /** Лестница из ответа кабинета: принимаем массив или объект с payload/data/ladder/ranking (в том числе строкой JSON); поля — в разных написаниях. */
 export function parseLadder(raw: unknown): BidLadderStep[] {
   const pick = (value: any): any[] | null => {
@@ -132,7 +140,8 @@ export function parseLadder(raw: unknown): BidLadderStep[] {
     const cpm = num(row.cpm ?? row.bid ?? row.price ?? row.amount);
     const percent = num(row.impressionPercent ?? row.impressionsPercent ?? row.impressionShare ?? row.coverage ?? row.reach ?? row.percent);
     if (cpm === null || percent === null || cpm <= 0) continue;
-    steps.push({ position: num(row.position ?? row.pos ?? row.rank), cpm, impressionPercent: percent > 1 ? percent : percent * 100 });
+    const impressionPercent = percent > 1 ? percent : percent * 100;
+    steps.push({ position: num(row.position ?? row.pos ?? row.rank) ?? REACH_POSITION[Math.round(impressionPercent)] ?? null, cpm, impressionPercent });
   }
   return steps.sort((a, b) => a.impressionPercent - b.impressionPercent || a.cpm - b.cpm);
 }

@@ -40,6 +40,21 @@ describe('лестница ставок', () => {
     expect(ladderUrl(DEFAULT_BID_LADDER_URL, { campaignId: '286528', adId: '1', skuGroupId: '4038330', query: 'yuz sochiq', cpm: 15_000 }))
       .toBe('https://api-seller.uzum.uz/api/seller/advertising/leaderboard/sku-group/4038330?query=yuz%20sochiq&cpm=15000');
   });
+  it('ответ кабинета с 30.11.2026 без position: место восстанавливается по проценту показов', () => {
+    // Ответ кабинета 05.12.2026, HAVANA молочный «полотенца набор».
+    const steps = parseLadder({ payload: { leaderboard: [
+      { cpm: 117987, impressionPercent: 100, isRecommended: false }, { cpm: 92985, impressionPercent: 90, isRecommended: false },
+      { cpm: 30812, impressionPercent: 80, isRecommended: false }, { cpm: 23828, impressionPercent: 70, isRecommended: false },
+      { cpm: 12930, impressionPercent: 60, isRecommended: true },
+    ], topPositionCpm: 117987, recommendedBid: 12930, success: true }, timestamp: '2026-12-05T08:11:18.9' });
+    expect(steps.map((step) => step.position)).toEqual([13, 9, 7, 5, 4]);
+    expect(bidForPosition(steps, 10)).toEqual({ position: 9, cpm: 23_828, impressionPercent: 70 });
+    expect(positionForBid(steps, 25_000)).toBe(9);
+    // Одна ступень (по фразе мало конкурентов) — это 100 % показов, 4-е место.
+    expect(bidForPosition(parseLadder({ payload: { leaderboard: [{ cpm: 9500, impressionPercent: 100 }] } }), 10)?.cpm).toBe(9_500);
+    // Незнакомый процент — места нет, как раньше.
+    expect(parseLadder([{ cpm: 10_000, impressionPercent: 75 }])[0].position).toBeNull();
+  });
   it('цена охвата — минимальная ступень не ниже цели; недостижимый охват — верхняя ступень', () => {
     expect(bidForReach(ladder, 60)?.cpm).toBe(25_281);
     expect(bidForReach(ladder, 65)?.cpm).toBe(27_776);
