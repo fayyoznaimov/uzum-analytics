@@ -7,8 +7,12 @@
  *
  *   1. Для каждой пары «кампания + запрос» берём цвета с непустой лестницей и цену топ-10 (самая дешёвая ступень
  *      с позицией ≤ topPosition, у кабинета это позиция 9 = 70 % показов).
- *   2. Боевые цвета запроса — до `colors` самых дешёвых, чья цена топ-10 с запасом укладывается в потолок класса
- *      запроса; плюс любой цвет, чей топ-10 дешевле `cheapTop` (такой топ почти ничего не стоит).
+ *   2. Боевой цвет запроса — один на карточку: первым идёт цвет, который сам продаёт (продажи за 7 дней при ДРР в потолке),
+ *      иначе самый дешёвый, чья цена топ-10 с запасом укладывается в потолок класса. Второй (до `colors`) — только тот, что
+ *      сам продаёт в пределах потолка ДРР. С 05.12.2026 (владелец: «в некоторых запросах я и так по органике в топе и ещё
+ *      2–3 цвета рекламируются — не должно быть такого, максимально оптимизировать РК»): за 4 недели до этого лучший цвет
+ *      запроса дал 391 продажу при ДРР 4,0 %, все остальные цвета — 139 продаж за 1,24 млн при ДРР 9,7 %; раньше вторым
+ *      шёл просто следующий по цене, а любой цвет с топ-10 дешевле `cheapTop` брался сверх числа.
  *      Ставка боевого цвета = цена топ-10 + `marginPercent` %, округление вверх до `rounding`.
  *   3. Остальные цвета не поднимаем; если ставка у них сама дотягивает до топ-10 или выше цены 100 % —
  *      снижаем до ступени ниже топ-10.
@@ -18,6 +22,8 @@
  *      место в топ-10 занимает следующий по цене цвет, с поставкой цвет возвращается сам.
  *   6. Узкие ключи товара (AD_LADDER_NARROW, с 04.11.2026) вместо класса по словам: один цвет в топ-10 до потолка карточки,
  *      свой потолок ДРР карточки и стоп после 25 000 за 7 дней без продаж.
+ *   7. Карточка, которая по запросу и так стоит в топ-10 органикой (AD_LADDER_ORGANIC — снимок выдачи uzum.uz), рекламу
+ *      по нему не держит: все её цвета на минимум, как при уступке запроса (AD_LADDER_YIELD).
  *
  * Модуль чистый — без сети и БД. Сервис: modules/ads/ad-ladder.service.ts.
  */
@@ -176,7 +182,46 @@ export const AD_LADDER_YIELD: LadderYield[] = [
   { campaignId: '305324', query: BIG_SIZE_QUERY, from: '2026-12-04', until: '2026-12-31', to: 'сауне', note: 'J403: фразы про 100×150 отданы сауне' },
 ];
 
-export function activeYield(today: string, table: LadderYield[] = AD_LADDER_YIELD): LadderYield[] {
+/**
+ * Карточка уже в топ-10 органикой — реклама по этому запросу ей не нужна (владелец 05.12.2026: «в некоторых запросах я и так
+ * по органике в топе и ещё 2–3 цвета рекламируются — не должно быть такого»). Снимок выдачи uzum.uz 05.12.2026 по всем
+ * 153 рекламным фразам (встроенный браузер, GraphQL MakeSearch: bidId — «Буст в ТОП», cpoId — «Буст заказов», остальное —
+ * органика): 53 пары «карточка + запрос», где карточка стоит на 1–10-м месте без рекламы, а рядом крутились ещё 134 рекламных
+ * места наших цветов. Все цвета карточки по такому запросу — на минимум, как при уступке. Место органики меняется, поэтому
+ * у записи срок неделя: к 12.12 снять выдачу заново и обновить список (выпала из топ-10 — реклама вернётся сама по сроку).
+ */
+const ORGANIC_SEEN = '2026-12-05';
+const ORGANIC_UNTIL = '2026-12-12';
+const organic = (campaignId: string, query: string, place: number): LadderYield => ({
+  campaignId, query: new RegExp(`^${normalizeQuery(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), from: ORGANIC_SEEN, until: ORGANIC_UNTIL,
+  to: `органике (карточка ${place}-я без рекламы, ${ORGANIC_SEEN.slice(8, 10)}.${ORGANIC_SEEN.slice(5, 7)})`, note: `в органике ${place}-я: «${query}»`,
+});
+export const AD_LADDER_ORGANIC: LadderYield[] = [
+  // HAVANA 286528
+  organic('286528', 'bani sochiqlar', 7), organic('286528', 'kamplekt sochiqlar', 2), organic('286528', 'momiq sochiqlar', 4),
+  organic('286528', 'parisa home', 2), organic('286528', 'sochiq hamom', 6), organic('286528', 'sochiq sauna 100 150', 10),
+  organic('286528', "sochiq to'plami", 9), organic('286528', 'sochiq yuz va hammom', 4), organic('286528', 'sochiq yuz', 6),
+  organic('286528', 'vanna sochiq', 4), organic('286528', 'банные полотенце', 9), organic('286528', 'махровые полотенца', 7),
+  organic('286528', 'набор полотенец махровые банное', 3), organic('286528', 'набор полотенец махровые', 2), organic('286528', 'набор полотенец', 8),
+  organic('286528', 'набор полотенца', 2), organic('286528', 'полотенца махровые пушистые мягкие', 3), organic('286528', 'полотенца набор махровые', 4),
+  organic('286528', 'полотенца набор', 5), organic('286528', 'полотенце 50 90', 1), organic('286528', 'полотенце комплект', 3),
+  organic('286528', 'полотенце махровое', 9), organic('286528', 'серое полотенце', 5),
+  // J471 305122
+  organic('305122', 'banyo sochiq', 1), organic('305122', 'parisa home', 6), organic('305122', 'sochiqlar hammom', 3), organic('305122', 'yuz sochiq', 9),
+  organic('305122', 'банные полотенца', 9), organic('305122', 'банные полотенце', 8), organic('305122', 'махровое полотенце', 9),
+  organic('305122', 'набор полотенец махровые', 8), organic('305122', 'полотенце банное хлопок', 1), organic('305122', 'полотенце для сауны', 3),
+  organic('305122', 'полотенце для тела', 10), organic('305122', 'полотенце розовое', 6),
+  // J403 305324
+  organic('305324', 'banni sochiqlar', 2), organic('305324', 'oq sochiq', 4), organic('305324', 'parisa home', 4), organic('305324', 'sochiq sauna 100 150', 1),
+  organic('305324', 'банные полотенца', 5), organic('305324', 'полотенце для бани', 2), organic('305324', 'полотенце комплект', 7),
+  // плед YD 305326, сауна 332097
+  organic('305326', 'пляжное полотенце', 6), organic('332097', 'большое полотенце', 5), organic('332097', 'полотенце для сауны', 2),
+  // Сердечки 337334
+  organic('337334', 'banniy sochiq', 5), organic('337334', 'sochiq', 5), organic('337334', 'sochiqlar hammom', 5), organic('337334', 'sochiqlar', 5),
+  organic('337334', 'yurakchali sochiq', 1), organic('337334', 'полотенце махровое', 5), organic('337334', 'полотенце с сердечками', 3), organic('337334', 'полотенце', 5),
+];
+
+export function activeYield(today: string, table: LadderYield[] = [...AD_LADDER_YIELD, ...AD_LADDER_ORGANIC]): LadderYield[] {
   return table.filter((row) => row.from <= today && today <= row.until);
 }
 
@@ -221,7 +266,8 @@ export const AD_LADDER_DEFAULTS = {
    * 1–4 штуки только торопит их и тратит деньги, которые нужны Сердечкам и 100×150. AD_LADDER_MIN_STOCK переопределяет. */
   minStock: 5,
   maxBid: 70_000,
-  /** Топ-10 дешевле этого — берём для любого цвета запроса. */
+  /** До 05.12.2026: топ-10 дешевле этого брали для любого цвета запроса сверх числа. Больше не используется — второй цвет
+   * только тот, что сам продаёт (см. шаг 2 в шапке). */
   cheapTop: 15_000,
   /** Ставка боевого цвета выше нужной больше чем на столько (сум и % от нужной, берётся большее) — снижаем.
    * Сверка идёт каждый час, а лестница гуляет за день (16–17.10: топ-10 одного слова 43 тыс. утром и 26 тыс. днём) —
@@ -316,6 +362,8 @@ export type LadderDecision = {
   blocked: string | null;
   /** Нет нужного размера цвета в наличии (colourStockBlock) — ставка на минимум. */
   noStock: string | null;
+  /** Запрос отдан другой карточке или органике (AD_LADDER_YIELD / AD_LADDER_ORGANIC) — кому. */
+  yielded?: string | null;
 };
 
 /** ДРР и вердикт по статистике слова за 7 дней. */
@@ -392,13 +440,15 @@ export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = 
         if (!verdict.blocked && queryVerdict.blocked && !provenColour(keyword.stats7, maxDrr)) {
           verdict = { drr: verdict.drr, blocked: `по запросу (все цвета) ${queryVerdict.blocked}`, severe: queryVerdict.severe };
         }
-        return { keyword, steps, top10, full: steps.length ? bidForReach(steps, 100) : null, target, verdict, test, noStock: colourStockBlock(keyword.query, keyword.skus, cfg.minStock) };
+        const proven = provenColour(keyword.stats7, maxDrr);
+        return { keyword, steps, top10, full: steps.length ? bidForReach(steps, 100) : null, target, verdict, test, proven, noStock: colourStockBlock(keyword.query, keyword.skus, cfg.minStock) };
       })
-      .sort((a, b) => (a.top10?.cpm ?? Infinity) - (b.top10?.cpm ?? Infinity));
+      // Сначала цвета, которые сами продают (больше продаж за 7 дней — раньше), потом остальные по цене топ-10.
+      .sort((a, b) => Number(b.proven) - Number(a.proven) || (a.proven ? (b.keyword.stats7?.sold ?? 0) - (a.keyword.stats7?.sold ?? 0) : 0) || (a.top10?.cpm ?? Infinity) - (b.top10?.cpm ?? Infinity));
     let chosen = 0;
     for (const row of priced) {
-      const { keyword, steps, top10, full, target, verdict, test, noStock } = row;
-      const base = { keyword, top10, full, positionBefore: steps.length ? positionForBid(steps, keyword.cpm) : null, drr: verdict.drr, blocked: verdict.blocked, noStock };
+      const { keyword, steps, top10, full, target, verdict, test, proven, noStock } = row;
+      const base = { keyword, top10, full, positionBefore: steps.length ? positionForBid(steps, keyword.cpm) : null, drr: verdict.drr, blocked: verdict.blocked, noStock, yielded: yielded?.to ?? null };
       if (!top10 || target === null) {
         decisions.push({ ...base, role: 'no-ladder', target: null, positionAfter: base.positionBefore, action: null });
         continue;
@@ -406,7 +456,8 @@ export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = 
       // Цвет на тесте потолка держим в топ-10 до своего потолка, не считаясь с числом цветов класса.
       // Боевой — только если сама цена топ-10 не дороже потолка: иначе ставка упиралась бы в потолок и покупала 13–27 место
       // (Сердечки 31.10–02.11: 70 000 за «полотенце для рук» при топ-10 от 131 000). Запас 3 % потолком обрезать можно.
-      const isTop = !yielded && !noStock && !verdict.blocked && (test ? top10.cpm <= test.cap : top10.cpm <= cls.cap && (chosen < cls.colors || top10.cpm <= cfg.cheapTop));
+      // Один цвет на карточку; второй (до cls.colors) — только если сам продаёт в пределах потолка ДРР (05.12.2026).
+      const isTop = !yielded && !noStock && !verdict.blocked && (test ? top10.cpm <= test.cap : top10.cpm <= cls.cap && chosen < cls.colors && (chosen === 0 || proven || Boolean(held)));
       if (isTop) chosen++;
       const common = { campaignId: keyword.campaignId, campaignName: keyword.campaignName, skuGroupId: keyword.skuGroupId, groupTitle: keyword.skuGroupId, adId: keyword.adId, query: keyword.query, oldCpm: keyword.cpm, stopWords: keyword.stopWords };
       let next: number | null = null;
@@ -550,8 +601,8 @@ export function formatLadderDetails(decisions: LadderDecision[], opts: { titles?
       lines.push(`  ${a.kind === 'RAISE' ? '⬆️' : '⬇️'} ${title(a.skuGroupId)} «${a.query}» ${fmt(a.oldCpm ?? 0)} → ${fmt(a.newCpm)} (позиция ${row.positionBefore ?? '—'} → ${row.positionAfter ?? '—'})`);
     }
   }
-  // Запрос, где ни один цвет не в топ-10 потому, что топ-10 дороже потолка (не по ДРР и не из-за остатка).
-  const missing = decisions.filter((row) => row.role === 'other' && row.top10 && !row.noStock && !row.blocked)
+  // Запрос, где ни один цвет не в топ-10 потому, что топ-10 дороже потолка (не по ДРР, не из-за остатка и не отдан органике/другой карточке).
+  const missing = decisions.filter((row) => row.role === 'other' && row.top10 && !row.noStock && !row.blocked && !row.yielded && row.top10.cpm > 0)
     .filter((row) => !decisions.some((other) => other.role === 'top' && other.keyword.campaignId === row.keyword.campaignId && normalizeQuery(other.keyword.query) === normalizeQuery(row.keyword.query)));
   const queries = [...new Set(missing.map((row) => `«${row.keyword.query}» (топ-10 от ${fmt(Math.min(...missing.filter((m) => m.keyword.query === row.keyword.query).map((m) => m.top10?.cpm ?? Infinity)))})`))];
   if (queries.length) lines.push('', `Топ-10 дороже потолка, ни один цвет не в топе: ${queries.join(', ')}`);

@@ -166,7 +166,9 @@ export class AdLadderService {
       const focus = activeFocus(today).filter((row) => ids.has(row.campaignId));
       for (const row of focus) info.push(`акцент до ${row.until}: ${row.note} — потолок ДРР ${row.maxDrr} %`);
       const yields = activeYield(today).filter((row) => ids.has(row.campaignId));
-      for (const row of yields) info.push(`уступка до ${row.until}: ${row.note} — ставка на минимум`);
+      const organicYields = yields.filter((row) => row.to.startsWith('органике'));
+      for (const row of yields) if (!organicYields.includes(row)) info.push(`уступка до ${row.until}: ${row.note} — ставка на минимум`);
+      if (organicYields.length) info.push(`органика: ${organicYields.length} пар «карточка + запрос» в топ-10 без рекламы — их реклама на минимуме до ${organicYields[0].until}`);
       const decisions = planLadderBids(keywords, cfg, recent.keys, launch, undefined, tests, undefined, focus, yields);
       const actions = decisions.map((row) => row.action).filter((row): row is AdBotAction => Boolean(row));
       let failed = 0;

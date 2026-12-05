@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeCapTests, activeFocus, activeYield, AD_LADDER_FOCUS, colourStockBlock, focusDrr, focusFor, colourTitle, formatCampaignSummary, formatLadderDetails, formatLadderReport, launchCampaigns, ladderCampaigns, ladderDrrVerdict, ladderKey, ladderQueryClass, LadderKeyword, narrowClass, planLadderBids, skuSizeKind, sumLadderStats } from '../ad-ladder';
+import { activeCapTests, activeFocus, activeYield, AD_LADDER_FOCUS, AD_LADDER_ORGANIC, colourStockBlock, focusDrr, focusFor, colourTitle, formatCampaignSummary, formatLadderDetails, formatLadderReport, launchCampaigns, ladderCampaigns, ladderDrrVerdict, ladderKey, ladderQueryClass, LadderKeyword, narrowClass, planLadderBids, skuSizeKind, sumLadderStats } from '../ad-ladder';
 import { BidLadderStep } from '../auto-bidder';
 
 /** Лестница кабинета: позиции 4…51 ↔ 100…20 % показов, цена топ-10 (позиция 9) = top10. */
@@ -31,24 +31,32 @@ describe('лестница ставок', () => {
     expect(ladderQueryClass('vanna sochiq').cap).toBe(20_000);
   });
 
-  it('два самых дешёвых цвета — в топ-10 с запасом 3 %, переплата снимается, остальные не поднимаются', () => {
+  it('один цвет на карточку: самый дешёвый в топ-10 с запасом 3 %, второй — только если сам продаёт (05.12.2026)', () => {
     const rows = [
       kw('khaki', 'полотенце банное', 55_000, 45_760), // переплата больше 10 % → 47 500
-      kw('white', 'полотенце банное', 51_000, 54_576), // вне топ-10 → 56 500
-      kw('chrome', 'полотенце банное', 51_000, 57_181), // третий цвет, ниже топ-10 — не трогаем
-      kw('milk', 'полотенце банное', 62_000, 61_435), // третий… четвёртый цвет в топ-10 сам — опустить ниже топ-10
+      kw('white', 'полотенце банное', 51_000, 54_576), // второй цвет без своих продаж — не поднимаем
+      kw('chrome', 'полотенце банное', 51_000, 57_181), // ниже топ-10 — не трогаем
+      kw('milk', 'полотенце банное', 62_000, 61_435), // в топ-10 сам — опустить ниже топ-10
     ];
-    expect(actions(rows)).toEqual([['khaki', 'LOWER', 47_500], ['white', 'RAISE', 56_500], ['milk', 'LOWER', 60_500]]);
-    const report = formatLadderReport(planLadderBids(rows), { apply: true });
-    expect(report).toContain('Лестница: в топ-10 2 из 2 пар «цвет + запрос»; правок сейчас: 3.');
+    expect(actions(rows)).toEqual([['khaki', 'LOWER', 47_500], ['milk', 'LOWER', 60_500]]);
+    expect(formatLadderReport(planLadderBids(rows), { apply: true })).toContain('Лестница: в топ-10 1 из 1 пар «цвет + запрос»; правок сейчас: 2.');
+    // Белый сам продаёт (3 продажи, ДРР 3,3 %) — он первый, хаки без продаж уходит ниже топ-10.
+    const sells = (sold: number) => ({ impressions: 800, clicks: 15, sold, revenue: sold * 100_000, spend: 10_000, position: null });
+    const proven = rows.map((row) => (row.skuGroupId === 'white' ? { ...row, stats7: sells(3) } : row));
+    expect(actions(proven)).toEqual([['white', 'RAISE', 56_500], ['khaki', 'LOWER', 45_000], ['milk', 'LOWER', 60_500]]);
+    // Продают оба — оба в топ-10 (до числа цветов класса).
+    const both = proven.map((row) => (row.skuGroupId === 'khaki' ? { ...row, stats7: sells(1) } : row));
+    expect(actions(both)).toEqual([['white', 'RAISE', 56_500], ['khaki', 'LOWER', 47_500], ['milk', 'LOWER', 60_500]]);
   });
 
-  it('потолок класса: дорогой топ-10 не покупаем; дешёвый топ — любому цвету; без лестницы — без правок', () => {
+  it('потолок класса: дорогой топ-10 не покупаем; дешёвый топ — больше не повод брать второй цвет; без лестницы — без правок', () => {
     expect(actions([kw('blue', 'полотенце банное', 50_000, 63_363)])).toEqual([]);
+    // До 05.12.2026 «b» с топ-10 дешевле 15 000 шёл в топ сверх числа цветов.
     expect(actions([kw('a', 'vanna sochiq', 9_500, 11_965), kw('b', 'vanna sochiq', 9_500, 14_000), kw('c', 'vanna sochiq', 9_500, 19_000)]))
-      .toEqual([['a', 'RAISE', 12_500], ['b', 'RAISE', 14_500]]);
-    expect(actions([kw('a', 'sochiq', 9_500, 11_965), kw('b', 'sochiq', 17_000, 16_038), kw('c', 'sochiq', 15_000, 22_099)]))
       .toEqual([['a', 'RAISE', 12_500]]);
+    // «b» стоит в топ-10 сам, но не продаёт — ниже топ-10.
+    expect(actions([kw('a', 'sochiq', 9_500, 11_965), kw('b', 'sochiq', 17_000, 16_038), kw('c', 'sochiq', 15_000, 22_099)]))
+      .toEqual([['a', 'RAISE', 12_500], ['b', 'LOWER', 15_500]]);
     expect(actions([kw('a', 'yuz sochiqlar', 9_500, 29_958)])).toEqual([]);
     expect(actions([kw('a', 'sochiqlar', 15_000, null)])).toEqual([]);
   });
@@ -63,8 +71,10 @@ describe('лестница ставок', () => {
     const over = kw('a', 'полотенце банное', 60_000, 45_760);
     const out = kw('b', 'полотенце банное', 40_000, 47_000);
     const recent = new Set([ladderKey(over), ladderKey(out)]);
-    expect(planLadderBids([over, out], undefined, recent).filter((row) => row.action).map((row) => [row.keyword.skuGroupId, row.action?.newCpm])).toEqual([['b', 48_500]]);
-    expect(actions([over, out])).toEqual([['a', 'LOWER', 47_500], ['b', 'RAISE', 48_500]]);
+    const plan = (row: LadderKeyword, keys?: Set<string>) => planLadderBids([row], undefined, keys).filter((d) => d.action).map((d) => [d.keyword.skuGroupId, d.action?.newCpm]);
+    expect(plan(over, recent)).toEqual([]); // переплата в паузе после правки — ждём
+    expect(plan(over)).toEqual([['a', 47_500]]);
+    expect(plan(out, recent)).toEqual([['b', 48_500]]); // выпал из топ-10 — поднимаем и в паузе
   });
 
   it('ДРР за 7 дней: мало данных — не судим; выше потолка — не в топе; вдвое выше или без продаж — на минимум', () => {
@@ -77,7 +87,7 @@ describe('лестница ставок', () => {
     const rich = { ...kw('a', 'полотенце банное', 48_000, 45_760), stats7: st(40_000, 160_000, 1) }; // ДРР 25 % — вдвое выше 10 %
     const ok = { ...kw('b', 'полотенце банное', 40_000, 47_000), stats7: st(40_000, 800_000, 5) };
     const decisions = planLadderBids([rich, ok]);
-    expect(decisions.map((row) => [row.keyword.skuGroupId, row.role, row.action?.newCpm ?? null])).toEqual([['a', 'other', 9_500], ['b', 'top', 48_500]]);
+    expect(decisions.map((row) => [row.keyword.skuGroupId, row.role, row.action?.newCpm ?? null])).toEqual([['b', 'top', 48_500], ['a', 'other', 9_500]]);
     expect(formatLadderReport(decisions, { apply: true })).toContain('по ДРР из топа сняты 1');
     expect(formatLadderDetails(decisions)).toContain('Не окупаются, из топ-10 убраны (1):\n  HAVANA a «полотенце банное» — ДРР 25.0 % > 10 %');
   });
@@ -92,11 +102,11 @@ describe('лестница ставок', () => {
     expect(sumLadderStats([chrome.stats7, khaki.stats7, null])).toMatchObject({ spend: 40_000, revenue: 458_000, sold: 3 });
     const decisions = planLadderBids([chrome, khaki, white, milk]);
     expect(decisions.map((row) => [row.keyword.skuGroupId, row.role, row.action?.newCpm ?? null])).toEqual([
-      ['khaki', 'other', 44_500], ['milk', 'other', 47_500], ['chrome', 'top', null], ['white', 'other', null],
+      ['chrome', 'top', null], ['khaki', 'other', 44_500], ['milk', 'other', 47_500], ['white', 'other', null],
     ]);
-    expect(decisions[0].blocked).toBe('по запросу (все цвета) ДРР 11.3 % > 10 %');
-    // без статистики — прежнее правило: два самых дешёвых цвета в топ-10
-    expect(planLadderBids([chrome, khaki, white, milk].map((row) => ({ ...row, stats7: null }))).filter((row) => row.role === 'top').map((row) => row.keyword.skuGroupId)).toEqual(['khaki', 'milk']);
+    expect(decisions[1].blocked).toBe('по запросу (все цвета) ДРР 11.3 % > 10 %');
+    // без статистики — один самый дешёвый цвет в топ-10
+    expect(planLadderBids([chrome, khaki, white, milk].map((row) => ({ ...row, stats7: null }))).filter((row) => row.role === 'top').map((row) => row.keyword.skuGroupId)).toEqual(['khaki']);
     // расход запроса ≥ 50 000 без продаж — всем цветам минимальная ставка
     const a = { ...kw('a', 'полотенце банное', 30_000, 28_000), stats7: st(26_000, 0, 0) };
     const b = { ...kw('b', 'полотенце банное', 31_000, 29_000), stats7: st(26_000, 0, 0) };
@@ -123,7 +133,7 @@ describe('лестница ставок', () => {
     const grey = { ...kw('grey', 'полотенце банное', 15_000, 50_000), skus: [{ title: 'СЕРЫЙ-Банный', quantity: 8 }] };
     const pink = { ...kw('pink', 'полотенце банное', 37_500, 52_000), skus: [{ title: 'РОЗОВ-Банный', quantity: 9 }] };
     const decisions = planLadderBids([w, grey, pink], undefined, new Set([ladderKey(w)]));
-    expect(decisions.map((row) => [row.keyword.skuGroupId, row.role, row.action?.newCpm ?? null])).toEqual([['white', 'other', 9_500], ['grey', 'top', 51_500], ['pink', 'top', 54_000]]);
+    expect(decisions.map((row) => [row.keyword.skuGroupId, row.role, row.action?.newCpm ?? null])).toEqual([['white', 'other', 9_500], ['grey', 'top', 51_500], ['pink', 'other', null]]);
     expect(decisions[0]).toMatchObject({ noStock: 'у цвета нет банного в наличии', blocked: null });
     expect(decisions[0].action?.reason).toBe('лестница: у цвета нет банного в наличии — ставка на минимум');
     const report = formatLadderReport(decisions, { apply: true, titles: new Map([['white', 'белый']]) });
@@ -131,7 +141,7 @@ describe('лестница ставок', () => {
     expect(report).not.toContain('по ДРР');
     expect(formatLadderDetails(decisions)).toContain('HAVANA: white — у цвета нет банного в наличии: «полотенце банное»');
     // остатки не получены — прежнее правило
-    expect(planLadderBids([w, grey, pink].map((row) => ({ ...row, skus: null }))).filter((row) => row.role === 'top').map((row) => row.keyword.skuGroupId)).toEqual(['white', 'grey']);
+    expect(planLadderBids([w, grey, pink].map((row) => ({ ...row, skus: null }))).filter((row) => row.role === 'top').map((row) => row.keyword.skuGroupId)).toEqual(['white']);
   });
 
   it('тест потолка: цвет держим в топ-10 до своего потолка, пока ДРР ≤ порога теста; после срока — обычный потолок', () => {
@@ -218,7 +228,7 @@ describe('лестница ставок', () => {
       'HAVANA — 171 тыс., 45 прод., ДРР 4,8 %',
       'J471 — 159 тыс., 52 прод., ДРР 3,4 %',
       '',
-      'Лестница: в топ-10 2 из 2 пар «цвет + запрос»; правок за сутки: 274.',
+      'Лестница: в топ-10 1 из 1 пар «цвет + запрос»; правок за сутки: 274.',
     ]);
     expect(formatLadderReport([], { apply: false })).toContain('Режим предложений');
     expect(formatLadderReport([], { apply: true, failed: 2, notes: ['кампания Плед не активна — пропущена'] })).toContain('⚠ Не прошло правок: 2\n⚠ кампания Плед не активна — пропущена');
@@ -293,17 +303,40 @@ describe('лестница ставок', () => {
     expect(planLadderBids([sauna], undefined, undefined, undefined, undefined, [], undefined, activeFocus('2026-12-04'), yields)[0]).toMatchObject({ role: 'top', action: { kind: 'RAISE', newCpm: 21_000 } });
   });
 
-  it('новый плед 3624242: оба цвета в топ-10 до 70 000, неделю без стопа по ДРР', () => {
+  it('органика: карточка в топ-10 без рекламы — её цвета по этому запросу на минимум (снимок 05.12, неделя)', () => {
+    expect(activeYield('2026-12-05').length).toBe(2 + AD_LADDER_ORGANIC.length);
+    expect(activeYield('2026-12-13').map((row) => row.campaignId)).toEqual(['305122', '305324']);
+    const yields = activeYield('2026-12-05');
+    // HAVANA «sochiq yuz va hammom»: 4-я органикой, рекламой крутились ещё 4 цвета.
+    const chrome = { ...kw('5856537', 'Sochiq yuz va  hammom', 22_000, 18_000), campaignId: '286528' };
+    const milk = { ...kw('5856538', 'sochiq yuz va hammom', 19_000, 18_500), campaignId: '286528' };
+    const plan = planLadderBids([chrome, milk], undefined, new Set([ladderKey(chrome)]), undefined, undefined, [], undefined, [], yields);
+    expect(plan.map((row) => [row.keyword.skuGroupId, row.role, row.action?.newCpm ?? null])).toEqual([['5856537', 'other', 9_500], ['5856538', 'other', 9_500]]);
+    expect(plan[0].action?.reason).toBe('лестница: запрос отдан органике (карточка 4-я без рекламы, 05.12) до 2026-12-12 — ставка на минимум');
+    // В подробностях такой запрос не числится «топ-10 дороже потолка».
+    expect(plan[0].yielded).toBe('органике (карточка 4-я без рекламы, 05.12)');
+    expect(formatLadderDetails(plan)).not.toContain('дороже потолка');
+    // Тот же запрос у другой карточки (J471 там 53-я органикой) и похожий запрос HAVANA — без изменений.
+    expect(planLadderBids([{ ...chrome, campaignId: '305122' }], undefined, undefined, undefined, undefined, [], undefined, [], yields)[0]).toMatchObject({ role: 'top' });
+    expect(planLadderBids([{ ...chrome, query: 'sochiq yuz va hammom uchun' }], undefined, undefined, undefined, undefined, [], undefined, [], yields)[0]).toMatchObject({ role: 'top' });
+  });
+
+  it('новый плед 3624242: до 70 000, неделю без стопа по ДРР; второй цвет с 05.12 — только если сам продаёт', () => {
     expect(ladderCampaigns()).toContain('350238');
     expect(launchCampaigns('2026-11-30').has('350238')).toBe(true);
     expect(launchCampaigns('2026-12-01').has('350238')).toBe(false);
     const focus = activeFocus('2026-11-23');
     expect(focusFor('350238', 'плед', focus)).toEqual({ maxDrr: 20, position: null, cap: 70_000, reach: null, colors: 2 });
     const plaid = (g: string, cpm: number, top10: number) => ({ ...kw(g, 'плед', cpm, top10), campaignId: '350238' });
-    // «плед» — класс «остальные» (20 000, один цвет): без акцента оба ниже топа, с акцентом оба в топ-10 (54 000 + 3 % → 56 000).
+    // «плед» — класс «остальные» (20 000, один цвет): без акцента оба ниже топа, с акцентом первый в топ-10 (54 000 + 3 % → 56 000).
     expect(planLadderBids([plaid('green', 45_000, 54_000), plaid('pink', 45_000, 54_000)]).map((row) => row.role)).toEqual(['other', 'other']);
     const plan = planLadderBids([plaid('green', 45_000, 54_000), plaid('pink', 45_000, 54_000)], undefined, undefined, launchCampaigns('2026-11-23'), undefined, [], undefined, focus);
-    expect(plan.map((row) => [row.role, row.action?.newCpm ?? null])).toEqual([['top', 56_000], ['top', 56_000]]);
+    expect(plan.map((row) => [row.role, row.action?.newCpm ?? null])).toEqual([['top', 56_000], ['other', null]]);
+    // 23.11–04.12 второй цвет пледа потратил 292 тыс. на 2 продажи. Продающий цвет идёт первым, непродающий — ниже топа.
+    const sells = { impressions: 900, clicks: 20, sold: 2, revenue: 300_000, spend: 20_000, position: null };
+    expect(planLadderBids([plaid('green', 45_000, 54_000), { ...plaid('pink', 45_000, 54_000), stats7: sells }], undefined, undefined, undefined, undefined, [], undefined, focus).map((row) => [row.keyword.skuGroupId, row.role])).toEqual([['pink', 'top'], ['green', 'other']]);
+    // Продают оба — оба в топ-10 (акцент пледа — два цвета).
+    expect(planLadderBids([{ ...plaid('green', 45_000, 54_000), stats7: sells }, { ...plaid('pink', 45_000, 54_000), stats7: sells }], undefined, undefined, undefined, undefined, [], undefined, focus).map((row) => row.role)).toEqual(['top', 'top']);
     // «плед покрывало» 23.11: топ-10 60 700 — с потолком 70 000 идёт в топ (60 700 + 3 % → 63 000); дороже 70 000 — нет.
     expect(planLadderBids([plaid('green', 20_000, 60_700)], undefined, undefined, undefined, undefined, [], undefined, focus)[0]).toMatchObject({ role: 'top', action: { newCpm: 63_000 } });
     expect(planLadderBids([plaid('green', 45_000, 71_000)], undefined, undefined, undefined, undefined, [], undefined, focus)[0]).toMatchObject({ role: 'other', action: null });
@@ -333,7 +366,7 @@ describe('лестница ставок', () => {
     expect(cheap.action).toBeNull();
     expect(actions([kw('a', 'полотенце банное', 40_000, 69_000), kw('b', 'полотенце банное', 9_500, 58_000)])).toEqual([['b', 'RAISE', 60_000]]);
     // наборы: потолок класса = общий потолок ставки 70 000
-    expect(actions([kw('a', 'набор полотенец', 40_000, 69_000), kw('b', 'набор полотенец', 9_500, 58_000)])).toEqual([['b', 'RAISE', 60_000], ['a', 'RAISE', 70_000]]);
+    expect(actions([kw('a', 'набор полотенец', 9_500, 69_000)])).toEqual([['a', 'RAISE', 70_000]]);
   });
 
   it('топ-10 дороже потолка: к потолку не поднимаем и цвет не боевой (Сердечки 31.10–02.11: 70 000 за 13-е место)', () => {
