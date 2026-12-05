@@ -275,7 +275,9 @@ export class AdBotService {
     }
     const campaigns = new Map<string, CampaignInfo>();
     const keywords: AdBotKeyword[] = [];
-    for (const row of campaignRows.filter((item) => String(item.status) === 'ACTIVE')) {
+    // LIMIT_REACHED — кампания работает, просто недельный бюджет кончился: её фразы и минус-слова тоже правим (05.12.2026 посев
+    // минус-слов пледа 350238 не нашёл кампанию, хотя она крутится каждую неделю до лимита).
+    for (const row of campaignRows.filter((item) => ['ACTIVE', 'LIMIT_REACHED'].includes(String(item.status)))) {
       const id = String(row.id);
       const details = (await this.get(`${CABINET}/advertising/management/ad-campaign/${id}`))?.payload ?? row;
       const info: CampaignInfo = { id, name: String(details.name ?? row.name ?? id), budgetConfig: details.budgetConfig ?? row.budgetConfig, period: details.period ?? row.period };
