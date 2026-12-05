@@ -52,4 +52,22 @@ if [ "$CURRENT" != "$URL" ]; then
     "📱 Мини-приложение доступно по новому адресу, кнопка в меню обновлена: $URL" >/dev/null 2>&1 || true
 fi
 
+# Cloudflare может удалить quick-туннель, а cloudflared сам не сдаётся и бесконечно
+# переподключается к мёртвому (03.12.2026 10:37 — 05.12.2026: «Unauthorized: Tunnel not found»
+# 2,5 суток, мини-приложение в Telegram не открывалось). Если после последнего удачного
+# подключения таких отказов набралось TUNNEL_DEAD_AFTER (≈ 3 попытки, 5–8 минут), выходим
+# с ошибкой — systemd (Restart=always) перезапустит юнит, и скрипт возьмёт новый адрес.
+DEAD_AFTER="${TUNNEL_DEAD_AFTER:-6}"
+trap 'kill "$TUNNEL_PID" 2>/dev/null; exit 0' TERM INT
+while kill -0 "$TUNNEL_PID" 2>/dev/null; do
+  sleep 60 &
+  wait $!
+  DEAD="$(awk '/Registered tunnel connection/ { n = 0 } /Tunnel not found/ { n++ } END { print n + 0 }' "$LOG")"
+  if [ "$DEAD" -ge "$DEAD_AFTER" ]; then
+    echo "Cloudflare удалил туннель (Tunnel not found × $DEAD) — перезапуск за новым адресом" >&2
+    kill "$TUNNEL_PID" 2>/dev/null
+    wait "$TUNNEL_PID" 2>/dev/null
+    exit 1
+  fi
+done
 wait "$TUNNEL_PID"
