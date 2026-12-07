@@ -12,7 +12,7 @@ export default function SettingsClient(){
  const [uzum,setUzum]=useState({token:'',shopId:'',shopName:''});
  const [uzumInternalToken,setUzumInternalToken]=useState('');
  const [cabinetLogin,setCabinetLogin]=useState({username:'',password:''});
- const [claude,setClaude]=useState({token:'',provider:'openclaw',model:'claude-opus-5',openclawModel:'',autoReplyEnabled:false});
+ const [claude,setClaude]=useState({token:'',provider:'openclaw',model:'claude-opus-5-5',openclawModel:'',autoReplyEnabled:false});
  const [tg,setTg]=useState<TelegramForm>({token:'',chatId:'',dailyDigestTime:'09:00',notifyDailyDigest:true,notifyNewOrders:true,notifyLowStock:true,notifyGoals:true,notifyErrors:true,notifySupplyStatus:true,notifySlotFound:true,notifyAgents:true});
  const [show,setShow]=useState({u:false,i:false,c:false,o:false,t:false});const [busy,setBusy]=useState('');const [notice,setNotice]=useState('');const [loaded,setLoaded]=useState(false);
  const load=()=>api<any[]>('/integrations').then(v=>{setItems(v);const t=v.find(x=>x.type==='TELEGRAM');if(t?.metadata)setTg(x=>({...x,...t.metadata}));const u=v.find(x=>x.type==='UZUM');if(u?.metadata)setUzum(x=>({...x,shopId:u.metadata.shopId||'',shopName:u.metadata.shopName||''}));const o=v.find(x=>x.type==='ANTHROPIC');if(o?.metadata)setClaude(x=>({...x,provider:o.metadata.provider==='api'?'api':'openclaw',model:o.metadata.model||x.model,openclawModel:o.metadata.openclawModel||'',autoReplyEnabled:Boolean(o.metadata.autoReplyEnabled)}))}).catch((e:Error)=>setNotice(`Ошибка: ${e.message}`)).finally(()=>setLoaded(true));

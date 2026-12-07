@@ -112,3 +112,33 @@ export function replyRejectReason(reply: string, language: ReviewReplyLanguage):
   }
   return null;
 }
+
+/**
+ * Подарок на следующую покупку в конце ответа на отзыв 4–5★ (владелец 07.12.2026: «в конце ответа написать спасибо за
+ * тёплый отзыв и на следующую покупку небольшой подарок, просим написать нам в личные сообщения, чтобы активировать»).
+ * Добавляется кодом, а не моделью: текст один и тот же, модель его не перефразирует и не забывает. У шаблонов на пустой
+ * отзыв благодарность уже есть — к ним идёт только предложение подарка.
+ */
+export const GIFT_OFFER: Record<ReviewReplyLanguage, { thanks: string; gift: string }> = {
+  ru: { thanks: 'Спасибо за тёплый отзыв!', gift: 'На следующую покупку для вас небольшой подарок — напишите нам в личные сообщения, чтобы его активировать.' },
+  uz: { thanks: 'Iliq fikringiz uchun rahmat!', gift: "Keyingi xaridingizga kichik sovg'a tayyorladik — uni faollashtirish uchun bizga shaxsiy xabar yozing." },
+};
+
+/** Ответ без хвоста с подарком — для стоп-листа повторов и повторной сборки. */
+export function stripGiftOffer(reply: string): string {
+  let text = reply.trim();
+  for (const offer of Object.values(GIFT_OFFER)) {
+    for (const tail of [`${offer.thanks} ${offer.gift}`, offer.gift]) {
+      if (text.endsWith(tail)) text = text.slice(0, -tail.length).trim();
+    }
+  }
+  return text;
+}
+
+/** Ответ на 4–5★ с подарком в конце; 1–3★ (жалобы, ручная проверка) — без изменений. */
+export function withGiftOffer(reply: string, language: ReviewReplyLanguage, rating: number, options: { thanks?: boolean } = {}): string {
+  const base = stripGiftOffer(reply);
+  if (rating < 4) return base;
+  const offer = GIFT_OFFER[language];
+  return [base, options.thanks === false ? '' : offer.thanks, offer.gift].filter(Boolean).join(' ');
+}

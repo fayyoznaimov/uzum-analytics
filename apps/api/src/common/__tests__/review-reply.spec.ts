@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressName, EMPTY_REVIEW_REPLIES, emptyReviewReply, isEmptyReview, replyLanguage, replyRejectReason } from '../review-reply';
+import { addressName, EMPTY_REVIEW_REPLIES, emptyReviewReply, isEmptyReview, GIFT_OFFER, replyLanguage, replyRejectReason, stripGiftOffer, withGiftOffer } from '../review-reply';
 
 describe('ответы на отзывы', () => {
   it('язык: узбекский только по тексту отзыва, пустой отзыв — русский, имя не решает', () => {
@@ -46,5 +46,21 @@ describe('ответы на отзывы', () => {
     expect(replyRejectReason('Rahmat! Sochiq yoqqanidan xursandmiz 💚', 'uz')).toBeNull();
     expect(replyRejectReason('Рамат ака, раҳмат! Havana ранглари ёққани биз учун ҳам яхши янгилик 💚', 'uz')).toBe('кириллица в узбекском ответе');
     expect(replyRejectReason('Спасибо', 'ru')).toBe('слишком короткий');
+  });
+});
+
+describe('подарок на следующую покупку в ответе на отзыв (владелец 07.12.2026)', () => {
+  it('4–5★: в конце благодарность и подарок, у шаблона — только подарок, 1–3★ без изменений', () => {
+    expect(withGiftOffer('Рады, что полотенца понравились 💚', 'ru', 5)).toBe(`Рады, что полотенца понравились 💚 ${GIFT_OFFER.ru.thanks} ${GIFT_OFFER.ru.gift}`);
+    expect(withGiftOffer('Спасибо за отзыв! 💚', 'ru', 4, { thanks: false })).toBe(`Спасибо за отзыв! 💚 ${GIFT_OFFER.ru.gift}`);
+    expect(withGiftOffer('Xursandmiz 💚', 'uz', 5)).toContain("kichik sovg'a");
+    expect(withGiftOffer('Извините за неудобство.', 'ru', 3)).toBe('Извините за неудобство.');
+  });
+
+  it('хвост не дублируется и снимается для стоп-листа повторов', () => {
+    const once = withGiftOffer('Рады, что понравилось 💚', 'ru', 5);
+    expect(withGiftOffer(once, 'ru', 5)).toBe(once);
+    expect(stripGiftOffer(once)).toBe('Рады, что понравилось 💚');
+    expect(stripGiftOffer(withGiftOffer('Спасибо за отзыв! 💚', 'ru', 5, { thanks: false }))).toBe('Спасибо за отзыв! 💚');
   });
 });

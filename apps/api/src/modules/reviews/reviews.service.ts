@@ -5,7 +5,7 @@ import { Cron } from '@nestjs/schedule';
 import { IntegrationStatus, IntegrationType, Prisma } from '@prisma/client';
 import { OpenclawClient } from '../../common/openclaw.client';
 import { PrismaService } from '../../common/prisma.service';
-import { emptyReviewReply, isEmptyReview, replyLanguage, replyRejectReason, ReviewReplyLanguage } from '../../common/review-reply';
+import { emptyReviewReply, isEmptyReview, replyLanguage, replyRejectReason, ReviewReplyLanguage, stripGiftOffer, withGiftOffer } from '../../common/review-reply';
 import { z } from 'zod';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { cabinetAnswered, cabinetBlocked, cabinetPaused, isCloudflareChallenge } from '../../common/cabinet-breaker';
@@ -24,8 +24,8 @@ const ReviewDraftSchema = z.object({
   risk: z.enum(['LOW', 'REVIEW']),
 });
 
-/** Модель по умолчанию для черновиков ответов на отзывы (путь api — свой ключ). */
-const DEFAULT_ANTHROPIC_MODEL = 'claude-opus-5';
+/** Модель по умолчанию для черновиков ответов на отзывы (путь api — свой ключ). Владелец 07.12.2026: «оставим сам Opus 5.5 high». */
+const DEFAULT_ANTHROPIC_MODEL = 'claude-opus-5-5';
 /** Через OpenClaw ответы покупателям пишет Opus (владелец 09.11.2026: «поставь хорошего агента»): отзывов с текстом —
  * несколько в день, на лимит подписки это почти не давит; пустые отзывы до модели не доходят. REVIEW_OPENCLAW_MODEL переопределяет. */
 const DEFAULT_REVIEW_OPENCLAW_MODEL = 'claude-cli/claude-opus-5-5';
@@ -98,7 +98,8 @@ ${lang}
 Жалоба, ошибка комплектации, возврат, брак или оценка 1–3★: извинись без признания несуществующей вины, ничего не обещай — ни замены, ни компенсации, ни сроков — и поставь risk=REVIEW. Только в этом случае уместно предложить написать через заказ в Uzum.
 
 Факт о товаре: полотенца продаются в 3 отдельных вариантах — 50×90 (лицевое), 70×140 (банное) и «Комплект» (оба вместе). Если жалоба в духе «заказывал комплект, а пришло одно полотенце» — это почти всегда значит, что при заказе выбрали вариант «1 шт.» (50×90 или 70×140), а не «Комплект», а не недовложение или брак с нашей стороны. В такой жалобе спокойно, без обвинений и без извинений за несуществующую ошибку объясни это в 1–2 предложениях: товар выбирается по вариантам, похоже, оформили вариант без комплекта — и подскажи, что для двух полотенец нужно выбрать вариант «Комплект» при заказе. Не обещай возврат, доукомплектацию или компенсацию.
-Любой сомнительный ответ помечай risk=REVIEW.`;
+Любой сомнительный ответ помечай risk=REVIEW.
+На отзыв 4–5★ в конец ответа автоматически добавятся благодарность за тёплый отзыв и предложение подарка на следующую покупку — сам о подарке, скидках и личных сообщениях не пиши и не заканчивай ответ фразой «спасибо за отзыв».`;
   }
 
   /**
@@ -114,7 +115,7 @@ ${lang}
     });
     const seen = new Set<string>();
     for (const row of rows) {
-      const text = this.text(row.aiReplyText);
+      const text = stripGiftOffer(this.text(row.aiReplyText));
       if (text) seen.add(text);
       if (seen.size >= limit) break;
     }
@@ -131,7 +132,7 @@ ${lang}
     // Отзыв без текста (владелец 09.11.2026): модели там нечего сказать, она выдумывала подробности и писала по-узбекски
     // русским покупателям — короткая благодарность из банка формулировок, без ИИ.
     if (isEmptyReview(review) && review.rating >= 4) {
-      const reply = emptyReviewReply(review, recent);
+      const reply = withGiftOffer(emptyReviewReply(review, recent), 'ru', review.rating, { thanks: false });
       const saved = await this.prisma.review.update({ where: { id }, data: { aiReplyText: reply, aiReplyLanguage: 'ru', aiReplyRisk: 'LOW', aiReplyModel: 'template', aiReplyGeneratedAt: new Date() } });
       return { id: saved.id, draft: saved.aiReplyText, language: 'ru', risk: 'LOW', model: 'template', canAutoSend: true, sent: false };
     }
@@ -165,7 +166,8 @@ ${lang}
     const saved = await this.prisma.review.update({
       where: { id },
       data: {
-        aiReplyText: parsed.reply.trim(),
+        // Подарок дописывается только к безопасному ответу 4–5★ (у шаблона благодарность уже есть).
+        aiReplyText: (review.rating >= 4 && risk === 'LOW' ? withGiftOffer(parsed.reply, parsed.language, review.rating, { thanks: model !== 'template' }) : parsed.reply).trim(),
         aiReplyLanguage: parsed.language,
         aiReplyRisk: risk,
         aiReplyModel: model,
@@ -193,8 +195,8 @@ ${lang}
       const strict = attempt === 0 ? '' : '\n\nПредыдущий ответ не разобрался. Верни только JSON-объект: первый символ «{», последний «}».';
       let result: { text: string; model: string | null };
       try {
-        // Opus через OpenClaw не принимает thinking=off — минимальный «low» годится всем моделям.
-        result = await this.openclaw.run(`${system}\n\n${format}${strict}\n\nОтзыв:\n${input}`, { model, thinking: 'low' });
+        // Владелец 07.12.2026: Opus 5.5 с высоким усилием (было «low»; off Opus не принимает).
+        result = await this.openclaw.run(`${system}\n\n${format}${strict}\n\nОтзыв:\n${input}`, { model, thinking: 'high' });
       } catch (error: any) {
         // safeError здесь не годится: он прячет всё незнакомое под «Review
         // synchronization failed», а тут ошибка локальная и её надо видеть.
@@ -217,11 +219,9 @@ ${lang}
       const response = await client.messages.parse({
         model,
         max_tokens: 4000,
-        // Ответ — пара предложений, рассуждать тут не над чем. Низкий effort
-        // держит стоимость и задержку внизу; отключать размышление совсем не
-        // стоит — на Opus 5 это даёт побочные эффекты вроде утечки служебных тегов.
+        // Владелец 07.12.2026: «Opus 5.5 high». Отзывов с текстом — несколько в день, высокий effort стоит копейки.
         output_config: {
-          effort: 'low',
+          effort: 'high',
           format: zodOutputFormat(ReviewDraftSchema),
         },
         system,
