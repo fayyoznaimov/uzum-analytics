@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressName, EMPTY_REVIEW_REPLIES, emptyReviewReply, isEmptyReview, GIFT_OFFER, replyLanguage, replyRejectReason, stripGiftOffer, withGiftOffer } from '../review-reply';
+import { addressName, EMPTY_REVIEW_REPLIES, emptyReviewReply, isEmptyReview, GIFT_OFFER, replyLanguage, replyRejectReason, hasGiftOffer, stripGiftOffer, withGiftOffer } from '../review-reply';
 
 describe('ответы на отзывы', () => {
   it('язык: узбекский только по тексту отзыва, пустой отзыв — русский, имя не решает', () => {
@@ -62,5 +62,15 @@ describe('подарок на следующую покупку в ответе 
     expect(withGiftOffer(once, 'ru', 5)).toBe(once);
     expect(stripGiftOffer(once)).toBe('Рады, что понравилось 💚');
     expect(stripGiftOffer(withGiftOffer('Спасибо за отзыв! 💚', 'ru', 5, { thanks: false }))).toBe('Спасибо за отзыв! 💚');
+  });
+});
+
+describe('подарок своими словами модели', () => {
+  it('узнаёт предложение подарка в любой формулировке, без него — запасная фраза', () => {
+    expect(hasGiftOffer('Очень рады! А к следующему заказу у нас для вас маленький подарок — просто напишите нам в личку.', 'ru')).toBe(true);
+    expect(hasGiftOffer("Rahmat! Keyingi xaridingizga sovg'a bor — bizga shaxsiy xabar yozing.", 'uz')).toBe(true);
+    expect(hasGiftOffer('Рады, что понравилось 💚', 'ru')).toBe(false);
+    expect(hasGiftOffer(withGiftOffer('Рады, что понравилось 💚', 'ru', 5), 'ru')).toBe(true);
+    expect(replyRejectReason('Очень рады! '.repeat(50), 'ru')).toBe('длиннее 500 символов');
   });
 });

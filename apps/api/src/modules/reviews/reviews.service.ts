@@ -5,7 +5,7 @@ import { Cron } from '@nestjs/schedule';
 import { IntegrationStatus, IntegrationType, Prisma } from '@prisma/client';
 import { OpenclawClient } from '../../common/openclaw.client';
 import { PrismaService } from '../../common/prisma.service';
-import { emptyReviewReply, isEmptyReview, replyLanguage, replyRejectReason, ReviewReplyLanguage, stripGiftOffer, withGiftOffer } from '../../common/review-reply';
+import { emptyReviewReply, isEmptyReview, replyLanguage, replyRejectReason, ReviewReplyLanguage, stripGiftOffer, withGiftOffer, hasGiftOffer } from '../../common/review-reply';
 import { z } from 'zod';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { cabinetAnswered, cabinetBlocked, cabinetPaused, isCloudflareChallenge } from '../../common/cabinet-breaker';
@@ -19,7 +19,7 @@ type ReviewFilter = 'ALL' | 'NO_REPLY';
  * проверкой разобранного JSON.
  */
 const ReviewDraftSchema = z.object({
-  reply: z.string().min(10).max(350),
+  reply: z.string().min(10).max(500),
   language: z.enum(['ru', 'uz']),
   risk: z.enum(['LOW', 'REVIEW']),
 });
@@ -86,7 +86,7 @@ ${lang}
 
 ГЛАВНОЕ: каждый ответ должен быть непохож на предыдущие. В сообщении придёт список уже использованных формулировок — не повторяй ни одну из них, даже частично, и не строй ответ по той же схеме. Меняй начало, интонацию, порядок мысли, длину. Одинаковые ответы под соседними отзывами выдают бота и обесценивают все остальные.
 
-Длина: 1–2 предложения. Коротко, тепло, без приторности и канцелярита.
+Длина: 1–2 предложения (плюс предложение подарка, см. ниже). Коротко, тепло, без приторности и канцелярита.
 Не пересказывай отзыв и не рекламируй товар. Не выдумывай подробностей, которых в отзыве нет.
 
 Никогда не упоминай саму оценку, баллы, звёзды или их количество — ни числом, ни словами («высокая оценка», «пятёрка», «за оценку», «за отзыв на 5★» и т.п.). Покупатель поставил звёзды на самой платформе, комментировать это в тексте не о чем — это первое, что выдаёт шаблон и бота.
@@ -99,7 +99,7 @@ ${lang}
 
 Факт о товаре: полотенца продаются в 3 отдельных вариантах — 50×90 (лицевое), 70×140 (банное) и «Комплект» (оба вместе). Если жалоба в духе «заказывал комплект, а пришло одно полотенце» — это почти всегда значит, что при заказе выбрали вариант «1 шт.» (50×90 или 70×140), а не «Комплект», а не недовложение или брак с нашей стороны. В такой жалобе спокойно, без обвинений и без извинений за несуществующую ошибку объясни это в 1–2 предложениях: товар выбирается по вариантам, похоже, оформили вариант без комплекта — и подскажи, что для двух полотенец нужно выбрать вариант «Комплект» при заказе. Не обещай возврат, доукомплектацию или компенсацию.
 Любой сомнительный ответ помечай risk=REVIEW.
-На отзыв 4–5★ в конец ответа автоматически добавятся благодарность за тёплый отзыв и предложение подарка на следующую покупку — сам о подарке, скидках и личных сообщениях не пиши и не заканчивай ответ фразой «спасибо за отзыв».`;
+ПОДАРОК (владелец магазина так решил): на отзыв 4–5★ без жалобы закончи ответ своими словами тремя мыслями — спасибо за тёплый отзыв; на следующую покупку покупателя ждёт небольшой подарок; чтобы его активировать, пусть напишет нам в личные сообщения. Формулируй каждый раз по-новому, как живой человек, одним-двумя предложениями; не обещай ничего сверх этого — ни скидок в процентах, ни сроков, ни что именно за подарок. По-узбекски: «sovg'a», «shaxsiy xabar». На жалобу и на 1–3★ подарок не предлагай.`;
   }
 
   /**
@@ -166,8 +166,11 @@ ${lang}
     const saved = await this.prisma.review.update({
       where: { id },
       data: {
-        // Подарок дописывается только к безопасному ответу 4–5★ (у шаблона благодарность уже есть).
-        aiReplyText: (review.rating >= 4 && risk === 'LOW' ? withGiftOffer(parsed.reply, parsed.language, review.rating, { thanks: model !== 'template' }) : parsed.reply).trim(),
+        // Подарок на 4–5★ пишет сама модель своими словами (владелец 07.12.2026); если она его забыла — фиксированная
+        // фраза. Шаблону на пустой отзыв (без модели) — только фиксированное предложение подарка.
+        aiReplyText: (review.rating >= 4 && risk === 'LOW'
+          ? (model === 'template' ? withGiftOffer(parsed.reply, parsed.language, review.rating, { thanks: false }) : hasGiftOffer(parsed.reply, parsed.language) ? parsed.reply : withGiftOffer(parsed.reply, parsed.language, review.rating))
+          : parsed.reply).trim(),
         aiReplyLanguage: parsed.language,
         aiReplyRisk: risk,
         aiReplyModel: model,
@@ -188,7 +191,7 @@ ${lang}
     const format = [
       'Верни РОВНО один JSON-объект и ничего больше: без пояснений, без markdown-обёртки, без тройных кавычек.',
       `{"reply": "текст ответа", "language": "${language}", "risk": "LOW" | "REVIEW"}`,
-      'Поле reply — не длиннее 350 символов. Инструменты вызывать не нужно, это чистая генерация текста.',
+      'Поле reply — не длиннее 450 символов. Инструменты вызывать не нужно, это чистая генерация текста.',
     ].join('\n');
     let lastError = 'Claude вернул ответ в неверном формате';
     for (let attempt = 0; attempt < 2; attempt += 1) {

@@ -100,7 +100,8 @@ function oldestIndex(recent: string[], bank: string[]): number {
 export function replyRejectReason(reply: string, language: ReviewReplyLanguage): string | null {
   const text = reply.trim();
   if (text.length < 10) return 'слишком короткий';
-  if (text.length > 350) return 'длиннее 350 символов';
+  // 500, а не 350: с 07.12.2026 модель сама дописывает предложение подарка (≈ 130 символов).
+  if (text.length > 500) return 'длиннее 500 символов';
   if (/(★|оценк|пятёрк|пятерк|звезд|звёзд|балл|baho|yulduz)/i.test(text)) return 'упоминает оценку';
   const brands = (value: string) => value.replace(/parisa ?home|uzum|havana|j471|j403|j538/gi, '');
   if (language === 'ru') {
@@ -116,8 +117,9 @@ export function replyRejectReason(reply: string, language: ReviewReplyLanguage):
 /**
  * Подарок на следующую покупку в конце ответа на отзыв 4–5★ (владелец 07.12.2026: «в конце ответа написать спасибо за
  * тёплый отзыв и на следующую покупку небольшой подарок, просим написать нам в личные сообщения, чтобы активировать»).
- * Добавляется кодом, а не моделью: текст один и тот же, модель его не перефразирует и не забывает. У шаблонов на пустой
- * отзыв благодарность уже есть — к ним идёт только предложение подарка.
+ * Тот же день владелец: «можем сделать, чтобы модель писала?» — к ответам модели подарок пишет она сама, своими словами
+ * (промпт ReviewsService); фиксированный текст ниже — запасной, когда модель его пропустила (`hasGiftOffer`), и для
+ * шаблонов на пустой отзыв (там благодарность уже есть — идёт только предложение подарка).
  */
 export const GIFT_OFFER: Record<ReviewReplyLanguage, { thanks: string; gift: string }> = {
   ru: { thanks: 'Спасибо за тёплый отзыв!', gift: 'На следующую покупку для вас небольшой подарок — напишите нам в личные сообщения, чтобы его активировать.' },
@@ -141,4 +143,12 @@ export function withGiftOffer(reply: string, language: ReviewReplyLanguage, rati
   if (rating < 4) return base;
   const offer = GIFT_OFFER[language];
   return [base, options.thanks === false ? '' : offer.thanks, offer.gift].filter(Boolean).join(' ');
+}
+
+/** В ответе уже есть предложение подарка с просьбой написать в личные сообщения (своими словами модели или наш текст). */
+export function hasGiftOffer(reply: string, language: ReviewReplyLanguage): boolean {
+  const text = reply.toLowerCase();
+  return language === 'uz'
+    ? /sovg/.test(text) && /(xabar|yozing|shaxsiy)/.test(text)
+    : /подар/.test(text) && /(личн|сообщени|напиш)/.test(text);
 }
