@@ -195,36 +195,46 @@ export const AD_LADDER_YIELD: LadderYield[] = [
  * органика): 53 пары «карточка + запрос», где карточка стоит на 1–10-м месте без рекламы, а рядом крутились ещё 134 рекламных
  * места наших цветов. Все цвета карточки по такому запросу — на минимум, как при уступке. Место органики меняется, поэтому
  * у записи срок неделя: к 12.12 снять выдачу заново и обновить список (выпала из топ-10 — реклама вернётся сама по сроку).
+ * Снимок 07.12.2026 (владелец: «проверь, нет ли позиций с рекламой, где в органике и так в топ-10», русские и узбекские
+ * запросы): 175 фраз — из 53 пар 05.12 без рекламы удержались 48, выпали 5 (HAVANA «sochiq to'plami» 16-я, «банные полотенце»
+ * и «набор полотенец» 11-е, J471 «yuz sochiq» 17-я, Сердечки «полотенце махровое» 13-я — им реклама возвращается), новых 18
+ * (J471 «полотенце банное комплект», «полотенце для рук махровое», «полотенце махровое для лица» — 1-е органикой, рекламу
+ * держали на 2–5-м месте; J403 «полотенце набор», «полотенца для тела», «набор полотенец»; HAVANA «sochiqlar nabor»…). Итого 66.
  */
-const ORGANIC_SEEN = '2026-12-05';
-const ORGANIC_UNTIL = '2026-12-12';
+const ORGANIC_SEEN = '2026-12-07';
+const ORGANIC_UNTIL = '2026-12-14';
 const organic = (campaignId: string, query: string, place: number): LadderYield => ({
   campaignId, query: new RegExp(`^${normalizeQuery(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), from: ORGANIC_SEEN, until: ORGANIC_UNTIL,
   to: `органике (карточка ${place}-я без рекламы, ${ORGANIC_SEEN.slice(8, 10)}.${ORGANIC_SEEN.slice(5, 7)})`, note: `в органике ${place}-я: «${query}»`,
 });
 export const AD_LADDER_ORGANIC: LadderYield[] = [
-  // HAVANA 286528
-  organic('286528', 'bani sochiqlar', 7), organic('286528', 'kamplekt sochiqlar', 2), organic('286528', 'momiq sochiqlar', 4),
+  // HAVANA 286528 — 21
+  organic('286528', 'bani sochiqlar', 8), organic('286528', 'kamplekt sochiqlar', 2), organic('286528', 'momiq sochiqlar', 2),
   organic('286528', 'parisa home', 2), organic('286528', 'sochiq hamom', 6), organic('286528', 'sochiq sauna 100 150', 10),
-  organic('286528', "sochiq to'plami", 9), organic('286528', 'sochiq yuz va hammom', 4), organic('286528', 'sochiq yuz', 6),
-  organic('286528', 'vanna sochiq', 4), organic('286528', 'банные полотенце', 9), organic('286528', 'махровые полотенца', 7),
-  organic('286528', 'набор полотенец махровые банное', 3), organic('286528', 'набор полотенец махровые', 2), organic('286528', 'набор полотенец', 8),
-  organic('286528', 'набор полотенца', 2), organic('286528', 'полотенца махровые пушистые мягкие', 3), organic('286528', 'полотенца набор махровые', 4),
-  organic('286528', 'полотенца набор', 5), organic('286528', 'полотенце 50 90', 1), organic('286528', 'полотенце комплект', 3),
-  organic('286528', 'полотенце махровое', 9), organic('286528', 'серое полотенце', 5),
-  // J471 305122
-  organic('305122', 'banyo sochiq', 1), organic('305122', 'parisa home', 6), organic('305122', 'sochiqlar hammom', 3), organic('305122', 'yuz sochiq', 9),
-  organic('305122', 'банные полотенца', 9), organic('305122', 'банные полотенце', 8), organic('305122', 'махровое полотенце', 9),
-  organic('305122', 'набор полотенец махровые', 8), organic('305122', 'полотенце банное хлопок', 1), organic('305122', 'полотенце для сауны', 3),
-  organic('305122', 'полотенце для тела', 10), organic('305122', 'полотенце розовое', 6),
-  // J403 305324
-  organic('305324', 'banni sochiqlar', 2), organic('305324', 'oq sochiq', 4), organic('305324', 'parisa home', 4), organic('305324', 'sochiq sauna 100 150', 1),
-  organic('305324', 'банные полотенца', 5), organic('305324', 'полотенце для бани', 2), organic('305324', 'полотенце комплект', 7),
+  organic('286528', 'sochiq yuz va hammom', 5), organic('286528', 'sochiq yuz', 8), organic('286528', 'sochiqlar nabor', 2),
+  organic('286528', 'vanna sochiq', 3), organic('286528', 'махровые полотенца', 7), organic('286528', 'набор полотенец махровые банное', 2),
+  organic('286528', 'набор полотенец махровые', 2), organic('286528', 'набор полотенца', 5), organic('286528', 'полотенца махровые пушистые мягкие', 4),
+  organic('286528', 'полотенца набор махровые', 2), organic('286528', 'полотенца набор', 5), organic('286528', 'полотенце 50 90', 2),
+  organic('286528', 'полотенце комплект', 5), organic('286528', 'полотенце махровое', 10), organic('286528', 'серое полотенце', 7),
+  // J471 305122 — 21
+  organic('305122', 'banya sochiq', 4), organic('305122', 'banyo sochiq', 1), organic('305122', 'hammom sochiq', 8),
+  organic('305122', 'parisa home', 4), organic('305122', 'sauna sochiq', 10), organic('305122', 'sochiq sauna 100 150', 7),
+  organic('305122', 'sochiqlar hammom', 3), organic('305122', 'vanna sochiq', 7), organic('305122', 'банные полотенца', 8),
+  organic('305122', 'банные полотенце', 6), organic('305122', 'махровое полотенце', 6), organic('305122', 'набор полотенец махровые', 6),
+  organic('305122', 'полотенца для тела', 4), organic('305122', 'полотенца набор махровые', 6), organic('305122', 'полотенце банное комплект', 1),
+  organic('305122', 'полотенце банное хлопок', 1), organic('305122', 'полотенце для рук махровое', 1), organic('305122', 'полотенце для сауны', 3),
+  organic('305122', 'полотенце для тела', 10), organic('305122', 'полотенце махровое для лица', 1), organic('305122', 'полотенце розовое', 5),
+  // J403 305324 — 14
+  organic('305324', 'banni sochiqlar', 3), organic('305324', 'oq sochiq', 5), organic('305324', 'parisa home', 5),
+  organic('305324', 'sochiq kattalar', 8), organic('305324', 'sochiq sauna 100 150', 1), organic('305324', 'банные полотенца', 1),
+  organic('305324', 'набор полотенец махровые', 5), organic('305324', 'набор полотенец', 6), organic('305324', 'полотенца для тела', 3),
+  organic('305324', 'полотенце 50 90', 4), organic('305324', 'полотенце банное хлопок', 5), organic('305324', 'полотенце для бани', 2),
+  organic('305324', 'полотенце комплект', 4), organic('305324', 'полотенце набор', 3),
   // плед YD 305326, сауна 332097
-  organic('305326', 'пляжное полотенце', 6), organic('332097', 'большое полотенце', 5), organic('332097', 'полотенце для сауны', 2),
-  // Сердечки 337334
-  organic('337334', 'banniy sochiq', 5), organic('337334', 'sochiq', 5), organic('337334', 'sochiqlar hammom', 5), organic('337334', 'sochiqlar', 5),
-  organic('337334', 'yurakchali sochiq', 1), organic('337334', 'полотенце махровое', 5), organic('337334', 'полотенце с сердечками', 3), organic('337334', 'полотенце', 5),
+  organic('305326', 'пляжное полотенце', 6), organic('332097', 'большое полотенце', 7), organic('332097', 'полотенце для сауны', 2),
+  // Сердечки 337334 — 7
+  organic('337334', 'banniy sochiq', 6), organic('337334', 'sochiq', 6), organic('337334', 'sochiqlar hammom', 5), organic('337334', 'sochiqlar', 6),
+  organic('337334', 'yurakchali sochiq', 1), organic('337334', 'полотенце с сердечками', 6), organic('337334', 'полотенце', 6),
 ];
 
 export function activeYield(today: string, table: LadderYield[] = [...AD_LADDER_YIELD, ...AD_LADDER_ORGANIC]): LadderYield[] {

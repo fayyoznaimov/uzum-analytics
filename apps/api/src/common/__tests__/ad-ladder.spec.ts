@@ -303,18 +303,18 @@ describe('лестница ставок', () => {
     expect(planLadderBids([sauna], undefined, undefined, undefined, undefined, [], undefined, activeFocus('2026-12-04'), yields)[0]).toMatchObject({ role: 'top', action: { kind: 'RAISE', newCpm: 21_000 } });
   });
 
-  it('органика: карточка в топ-10 без рекламы — её цвета по этому запросу на минимум (снимок 05.12, неделя)', () => {
-    expect(activeYield('2026-12-05').length).toBe(2 + AD_LADDER_ORGANIC.length);
-    expect(activeYield('2026-12-13').map((row) => row.campaignId)).toEqual(['305122', '305324']);
-    const yields = activeYield('2026-12-05');
-    // HAVANA «sochiq yuz va hammom»: 4-я органикой, рекламой крутились ещё 4 цвета.
+  it('органика: карточка в топ-10 без рекламы — её цвета по этому запросу на минимум (снимок 07.12, неделя)', () => {
+    expect(activeYield('2026-12-07').length).toBe(2 + AD_LADDER_ORGANIC.length);
+    expect(activeYield('2026-12-15').map((row) => row.campaignId)).toEqual(['305122', '305324']);
+    const yields = activeYield('2026-12-07');
+    // HAVANA «sochiq yuz va hammom»: 5-я органикой, рекламой крутились ещё 4 цвета.
     const chrome = { ...kw('5856537', 'Sochiq yuz va  hammom', 22_000, 18_000), campaignId: '286528' };
     const milk = { ...kw('5856538', 'sochiq yuz va hammom', 19_000, 18_500), campaignId: '286528' };
     const plan = planLadderBids([chrome, milk], undefined, new Set([ladderKey(chrome)]), undefined, undefined, [], undefined, [], yields);
     expect(plan.map((row) => [row.keyword.skuGroupId, row.role, row.action?.newCpm ?? null])).toEqual([['5856537', 'other', 9_500], ['5856538', 'other', 9_500]]);
-    expect(plan[0].action?.reason).toBe('лестница: запрос отдан органике (карточка 4-я без рекламы, 05.12) до 2026-12-12 — ставка на минимум');
+    expect(plan[0].action?.reason).toBe('лестница: запрос отдан органике (карточка 5-я без рекламы, 07.12) до 2026-12-14 — ставка на минимум');
     // В подробностях такой запрос не числится «топ-10 дороже потолка».
-    expect(plan[0].yielded).toBe('органике (карточка 4-я без рекламы, 05.12)');
+    expect(plan[0].yielded).toBe('органике (карточка 5-я без рекламы, 07.12)');
     expect(formatLadderDetails(plan)).not.toContain('дороже потолка');
     // Лестницу таких фраз сервис не читает (меньше запросов к кабинету) — без неё ставка всё равно идёт на минимум.
     const blind = planLadderBids([{ ...chrome, ladder: null }, { ...milk, cpm: 9_500, ladder: null }], undefined, undefined, undefined, undefined, [], undefined, [], yields);
