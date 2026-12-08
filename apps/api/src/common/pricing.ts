@@ -158,6 +158,20 @@ export function fullPriceByRule(price: number, productType: string | null, rule:
   return Math.max(target, Math.ceil(price / 1000) * 1000);
 }
 
+/**
+ * Зачёркнутая цена для отправки вместе с новой ценой продажи. Uzum сбрасывает «цену до скидки»,
+ * если в sendPriceData её нет: 05.12.2026 после смены цен у J471, J403 и сауны пропали все
+ * зачёркнутые (у сауны 199 900 с 02.11). Поэтому без явной зачёркнутой сохраняем текущую,
+ * пока она выше новой цены; если новая цена её догнала — не передаём (будет равна цене).
+ */
+export function keptFullPrice(explicit: number | null | undefined, current: number | null | undefined, newPrice: number, currentPrice: number | null): number | null {
+  if (explicit !== undefined && explicit !== null) return explicit;
+  // Цена та же — нечего отправлять, отказ «нет изменений» должен остаться.
+  if (currentPrice === newPrice) return null;
+  if (current === undefined || current === null || !Number.isFinite(current)) return null;
+  return current > newPrice ? current : null;
+}
+
 export function planPriceChange(input: PriceChangeInput): PriceChangePlan {
   const guards = checkPriceGuards(input);
   const { deltaPercent, floor } = guards;

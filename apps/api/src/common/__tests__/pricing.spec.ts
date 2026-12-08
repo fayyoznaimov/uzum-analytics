@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fullPriceByRule, OWNER_FULL_PRICE_RULE, planPriceChange, PriceChangeInput, proposeFullPrice } from '../pricing';
+import { fullPriceByRule, keptFullPrice, OWNER_FULL_PRICE_RULE, planPriceChange, PriceChangeInput, proposeFullPrice } from '../pricing';
 
 const base: PriceChangeInput = {
   shopExternalId: '92776',
@@ -92,5 +92,23 @@ describe('planPriceChange', () => {
     expect(codes({ archived: true })).toContain('SKU_ARCHIVED');
     expect(codes({ inPromo: true })).toContain('IN_PROMO');
     expect(codes({ inPromo: true, allowDuringPromo: true })).toEqual([]);
+  });
+});
+
+describe('keptFullPrice — зачёркнутая цена не пропадает при смене цены', () => {
+  it('без явной зачёркнутой сохраняет текущую, пока она выше новой цены', () => {
+    // сауна 05.12.2026: 169 000 → 159 000 при зачёркнутой 199 900 — Uzum её стёр
+    expect(keptFullPrice(undefined, 199_900, 159_000, 169_000)).toBe(199_900);
+  });
+  it('явная зачёркнутая важнее текущей', () => {
+    expect(keptFullPrice(170_000, 200_000, 129_000, 139_000)).toBe(170_000);
+  });
+  it('новая цена догнала зачёркнутую или её нет — не передаём', () => {
+    expect(keptFullPrice(undefined, 119_000, 129_000, 109_900)).toBeNull();
+    expect(keptFullPrice(undefined, 129_000, 129_000, 119_000)).toBeNull();
+    expect(keptFullPrice(undefined, null, 129_000, 119_000)).toBeNull();
+  });
+  it('цена та же — не превращает запрос в «смену только зачёркнутой»', () => {
+    expect(keptFullPrice(undefined, 199_900, 159_000, 159_000)).toBeNull();
   });
 });

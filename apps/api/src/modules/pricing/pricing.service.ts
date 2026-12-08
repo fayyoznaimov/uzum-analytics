@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { IntegrationType, Prisma } from '@prisma/client';
-import { DEFAULT_MAX_STEP_PERCENT, planPriceChange } from '../../common/pricing';
+import { DEFAULT_MAX_STEP_PERCENT, keptFullPrice, planPriceChange } from '../../common/pricing';
 import { PrismaService } from '../../common/prisma.service';
 import { uzumErrorDetail, uzumRequest } from '../../common/uzum-http';
 import { IntegrationsService } from '../integrations/integrations.service';
@@ -164,6 +164,7 @@ export class PricingService {
     if (!live) throw new BadRequestException(`SKU ${skuExternalId} не найден в магазине ${shop.externalId}`);
     const { sku, unitCost } = await this.unitCost(skuExternalId, shop.id);
     const { minPrice, maxStepPercent } = this.guardSettings(options);
+    const fullPrice = keptFullPrice(options.fullPrice, live.fullPrice, newPrice, live.price);
 
     const plan = planPriceChange({
       shopExternalId: shop.externalId,
@@ -171,7 +172,7 @@ export class PricingService {
       skuExternalId,
       currentPrice: live.price,
       newPrice,
-      fullPrice: options.fullPrice ?? null,
+      fullPrice,
       skuTitle: options.withSkuTitle ? live.skuTitle : null,
       minPrice,
       unitCost,
@@ -201,7 +202,7 @@ export class PricingService {
         skuExternalId,
         oldPrice: live.price,
         newPrice,
-        fullPrice: options.fullPrice ?? null,
+        fullPrice,
         dryRun,
         status,
         violations: plan.violations.length ? (plan.violations as Prisma.InputJsonValue) : undefined,
