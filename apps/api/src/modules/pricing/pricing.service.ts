@@ -164,7 +164,12 @@ export class PricingService {
     if (!live) throw new BadRequestException(`SKU ${skuExternalId} не найден в магазине ${shop.externalId}`);
     const { sku, unitCost } = await this.unitCost(skuExternalId, shop.id);
     const { minPrice, maxStepPercent } = this.guardSettings(options);
-    const fullPrice = keptFullPrice(options.fullPrice, live.fullPrice, newPrice, live.price);
+    // OpenAPI зачёркнутую не отдаёт — берём последнюю отправленную базовую цену из журнала:
+    // отправка без fullPrice её стирает, поэтому запись без неё значит «зачёркнутой нет».
+    const lastSent = live.fullPrice === null && options.fullPrice === undefined
+      ? await this.prisma.priceChange.findFirst({ where: { skuExternalId, kind: 'BASE', dryRun: false, status: 'SENT' }, orderBy: { createdAt: 'desc' }, select: { fullPrice: true } })
+      : null;
+    const fullPrice = keptFullPrice(options.fullPrice, live.fullPrice ?? lastSent?.fullPrice ?? null, newPrice, live.price);
 
     const plan = planPriceChange({
       shopExternalId: shop.externalId,
