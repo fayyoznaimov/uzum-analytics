@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advertisingEstimate, advertisingEstimateAt, advertisingRateAt, advertisingRateTimeline, baseAdvertisingCode, boostStateMap, latestAdvertisingRates, parseAdvertisingEffectiveAt, parseAdvertisingPercent } from '../advertising';
+import { advertisingEstimate, advertisingEstimateAt, advertisingRateAt, advertisingRateTimeline, baseAdvertisingCode, boostStateMap, latestAdvertisingRates, parseAdvertisingEffectiveAt, parseAdvertisingPercent, skuAdvertisingPercent, topPromotionPercent } from '../advertising';
 
 describe('advertising facts', () => {
   it('parses the rate from Russian and Uzbek Uzum descriptions', () => {
@@ -144,5 +144,26 @@ describe('буст заказов на паузе (владелец 09.11.2026)'
     expect(stale.size).toBe(0);
     const active = boostStateMap([{ externalId: '2197711', orderBoostStatus: 'ACTIVE', orderBoostCheckedAt: checked }], new Date('2026-11-09T11:00:00+05:00'));
     expect(latestAdvertisingRates([expense('2197711', '2026-11-03')], { now: at('2026-11-09'), boostState: active }).get('2197711')?.percent).toBe(3);
+  });
+});
+
+describe('реклама в оценке себестоимости SKU', () => {
+  it('ТОП — процент выручки магазина; без выручки и с расходом — неизвестен', () => {
+    expect(topPromotionPercent(4_000, 100_000)).toBe(4);
+    expect(topPromotionPercent(0, 0)).toBe(0);
+    expect(topPromotionPercent(500, 0)).toBeNull();
+  });
+
+  it('выключенный Буст заказов — известный 0, а не «нет ставки»', () => {
+    expect(skuAdvertisingPercent(null, true, 4)).toEqual({ percent: 4, orderBoost: 0, top: 4, source: 'BOOST_OFF' });
+  });
+
+  it('последняя ставка товара складывается с ТОП', () => {
+    expect(skuAdvertisingPercent(6, false, 4)).toEqual({ percent: 10, orderBoost: 6, top: 4, source: 'UZUM_EXPENSE' });
+  });
+
+  it('без ставки и без статуса кабинета — неизвестно, 0 не подставляется', () => {
+    expect(skuAdvertisingPercent(undefined, false, 4).percent).toBeNull();
+    expect(skuAdvertisingPercent(null, true, null).percent).toBeNull();
   });
 });

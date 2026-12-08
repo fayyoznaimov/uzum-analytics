@@ -307,3 +307,40 @@ export function advertisingEstimateAt(
     totalRevenue,
   };
 }
+
+/**
+ * «Буст в ТОП» в процентах выручки магазина: расход У000119 (за вычетом возвратов) / выручка выкупов
+ * за то же окно. Экран «Профит» делит ТОП между заказами так же — по доле выручки, — поэтому
+ * оценка в себестоимости SKU берёт этот же процент. null — выручки нет, а расход был (процент не знаем).
+ */
+export function topPromotionPercent(spend: number, revenue: number): number | null {
+  const s = Number.isFinite(spend) ? spend : 0;
+  const r = Number.isFinite(revenue) ? revenue : 0;
+  if (r > 0) return Math.max(0, s) / r * 100;
+  return s > 0 ? null : 0;
+}
+
+export type SkuAdvertisingPercent = {
+  /** Итоговый процент рекламы от цены; null — неизвестен, прибыль SKU не считается. */
+  percent: number | null;
+  /** «Буст заказов»: последняя ставка товара, 0 при выключенном бусте, null — неизвестно. */
+  orderBoost: number | null;
+  top: number | null;
+  source: 'UZUM_EXPENSE' | 'BOOST_OFF' | 'NOT_OBSERVED';
+};
+
+/**
+ * Реклама в оценке себестоимости SKU (экран «Себестоимость»). «Буст заказов» — последняя
+ * наблюдённая ставка товара; если ставки нет, а статус кабинета свежий и не ACTIVE (владелец
+ * 09.11.2026: «я их отключил — если есть списание, показывать, если нет — не считать»), это
+ * известный 0, а не «нет ставки». Без ставки и без статуса процент неизвестен, 0 не подставляется.
+ * Плюс «Буст в ТОП» средним процентом магазина (`topPromotionPercent`). До 08.12.2026 экран
+ * брал только «Буст заказов» и при выключенном бусте не считал прибыль ни у одного SKU (224 из 224).
+ */
+export function skuAdvertisingPercent(orderBoostRate: number | null | undefined, boostOff: boolean, topPercent: number | null): SkuAdvertisingPercent {
+  const rate = orderBoostRate === null || orderBoostRate === undefined || !Number.isFinite(orderBoostRate) ? null : Math.max(0, orderBoostRate);
+  const orderBoost = rate !== null ? rate : boostOff ? 0 : null;
+  const source = rate !== null ? 'UZUM_EXPENSE' : boostOff ? 'BOOST_OFF' : 'NOT_OBSERVED';
+  const percent = orderBoost === null || topPercent === null ? null : orderBoost + topPercent;
+  return { percent, orderBoost, top: topPercent, source };
+}

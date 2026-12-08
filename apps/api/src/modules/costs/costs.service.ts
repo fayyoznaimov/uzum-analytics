@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { latestAdvertisingRates } from '../../common/advertising';
+import { boostKnownOff, latestAdvertisingRates, skuAdvertisingPercent, TOP_PROMOTION_CODE, topPromotionPercent } from '../../common/advertising';
 import { loadBoostState } from '../../common/boost-state';
+import { tashkentKey } from '../../common/period';
 import { PrismaService } from '../../common/prisma.service';
 import { selectCurrentSkuPayout, SkuPayoutObservation } from '../../common/sku-payout';
 
@@ -45,7 +46,24 @@ export class CostsService {
       },
       select: { id: true, productExternalId: true, serviceAt: true, createdAt: true, name: true, raw: true },
     });
-    const advertisingRates = latestAdvertisingRates(recentBoostExpenses, { boostState: await loadBoostState(this.prisma) });
+    const boostState = await loadBoostState(this.prisma);
+    const advertisingRates = latestAdvertisingRates(recentBoostExpenses, { boostState });
+    // «Буст в ТОП» — средний % выручки магазина за 28 полных дней до вчерашнего (вчерашний расход
+    // Uzum публикует только наутро), так же его делит «Профит».
+    const dayStart = (offset: number) => new Date(`${tashkentKey(new Date(Date.now() + offset * 86_400_000))}T00:00:00+05:00`);
+    const topFrom = dayStart(-29);
+    const topTo = dayStart(-1);
+    const [topSpend, topRevenue] = await Promise.all([
+      this.prisma.marketplaceExpense.aggregate({
+        where: { shopId: shop.id, code: { in: [TOP_PROMOTION_CODE, `return-${TOP_PROMOTION_CODE}`] }, serviceAt: { gte: topFrom, lt: topTo } },
+        _sum: { amount: true },
+      }),
+      this.prisma.order.aggregate({
+        where: { shopId: shop.id, issuedAt: { gte: topFrom, lt: topTo }, state: { not: 'CANCELED' }, payout: { gt: 0 } },
+        _sum: { grossRevenue: true },
+      }),
+    ]);
+    const topPercent = topPromotionPercent(Number(topSpend._sum.amount ?? 0), Number(topRevenue._sum.grossRevenue ?? 0));
     const supplyAllocation = new Map<string, { amount: number; units: number }>();
     for (const item of supplyItems) {
       if (!item.skuId) continue;
@@ -83,9 +101,10 @@ export class CostsService {
       const additionalCost = Number(sku.costs[0]?.additionalCost || 0);
       const taxEstimate = price * taxPercent / 100;
       const advertisingRate = advertisingRates.get(sku.product.externalId);
-      const orderBoostEnabled = Boolean(advertisingRate);
-      const skuAdvertisingPercent = advertisingRate?.percent ?? null;
-      const advertisingEstimate = advertisingRate ? price * advertisingRate.percent / 100 : null;
+      const advertising = skuAdvertisingPercent(advertisingRate?.percent, boostKnownOff(sku.product.externalId, boostState), topPercent);
+      // Имя поля прежнее, для экрана: «процент рекламы известен».
+      const orderBoostEnabled = advertising.percent !== null;
+      const advertisingEstimate = advertising.percent === null ? null : price * advertising.percent / 100;
       const marketplaceCommissionEstimate = 0;
       const payout = selectCurrentSkuPayout(price, payoutBySku.get(sku.id) || [], marketplaceCommissionFallbackPercent);
       const sellerPayout = payout.amount;
@@ -108,9 +127,11 @@ export class CostsService {
         additionalCost,
         taxEstimate,
         advertisingEstimate,
-        advertisingPercent: skuAdvertisingPercent,
+        advertisingPercent: advertising.percent,
+        orderBoostPercent: advertising.orderBoost,
+        topPromotionPercent: advertising.top,
         advertisingObservedAt: advertisingRate?.observedAt ?? null,
-        advertisingSource: advertisingRate ? 'UZUM_EXPENSE' : 'NOT_OBSERVED',
+        advertisingSource: advertising.source,
         orderBoostEnabled,
         marketplaceCommissionEstimate,
         sellerPayout,
