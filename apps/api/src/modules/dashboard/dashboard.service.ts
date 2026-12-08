@@ -11,7 +11,7 @@ import {
 } from '../../common/advertising';
 import { CostBreakdown, calculateOrderFinancials } from '../../common/finance';
 import { classifyStoredOrder } from '../../common/order-state';
-import { applyPayoutDeductions, availableBalance, basketEligibleDate, buildWithdrawalBasket } from '../../common/payout-basket';
+import { applyPayoutDeductions, availableBalance, basketCredit, basketEligibleDate, buildWithdrawalBasket } from '../../common/payout-basket';
 import { loadBoostState } from '../../common/boost-state';
 import { cabinetBalanceUsable } from '../../common/cabinet-balance';
 import { PeriodQuery, resolvePeriod, tashkentHour, tashkentKey } from '../../common/period';
@@ -659,7 +659,7 @@ export class DashboardService {
       issuedAt: row.order.issuedAt || row.order.dateIssued,
       dateIssued: row.order.dateIssued,
       gross: row.gross,
-      payout: row.payout,
+      payout: basketCredit(row.payout, row.marketplaceLogistics),
       units: this.units([row.order]),
       returnedUnits: row.order.returnedUnits,
       returnAmount: Number(row.order.returnAmount),
@@ -675,7 +675,7 @@ export class DashboardService {
       issuedAt: row.order.issuedAt || row.order.dateIssued,
       dateIssued: row.order.dateIssued,
       gross: row.gross,
-      payout: this.remainingPayout(row.order, row.payout),
+      payout: this.remainingPayout(row.order, basketCredit(row.payout, row.marketplaceLogistics)),
       units: this.units([row.order]),
       returnedUnits: row.order.returnedUnits,
       returnAmount: Number(row.order.returnAmount),
@@ -689,7 +689,7 @@ export class DashboardService {
       issuedAt: row.order.issuedAt || row.order.dateIssued,
       dateIssued: row.order.dateIssued,
       gross: row.gross,
-      payout: row.payout,
+      payout: basketCredit(row.payout, row.marketplaceLogistics),
       units: this.units([row.order]),
       returnedUnits: row.order.returnedUnits,
       returnAmount: Number(row.order.returnAmount),

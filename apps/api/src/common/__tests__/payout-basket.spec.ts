@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyPayoutDeductions, availableBalance, lastPayoutDateOnOrBefore, basketEligibleDate, buildWithdrawalBasket, calculateEffectivePayout, nextBusinessDay, normalizeHoldDays, normalizePayoutSchedule, previousPayoutDate, scheduledPayoutDate } from '../payout-basket';
+import { applyPayoutDeductions, availableBalance, basketCredit, lastPayoutDateOnOrBefore, basketEligibleDate, buildWithdrawalBasket, calculateEffectivePayout, nextBusinessDay, normalizeHoldDays, normalizePayoutSchedule, previousPayoutDate, scheduledPayoutDate } from '../payout-basket';
 
 const d = (iso: string) => new Date(`${iso}T12:00:00+05:00`);
 
@@ -224,5 +224,24 @@ describe('«Можно вывести сейчас» без финотчёта',
   it('расходы больше корзины — не минус, а ноль', () => {
     const result = availableBalance([{ date: '2026-11-08', scheduledPayoutDate: '2026-11-21', amount: 100_000 }], [{ serviceAt: at('2026-11-09'), amount: 300_000 }], { today: '2026-11-11' });
     expect(result.amount).toBe(0);
+  });
+});
+
+describe('basketCredit — логистика не вычитается из выплаты дважды', () => {
+  it('зачисляет «к выплате» заказа вместе с его логистикой', () => {
+    // Кабинет 07.12.2026: 55 700 − комиссия 12 532 − логистика 5 750 = sellerProfit 37 418; в корзину идёт 43 168.
+    expect(basketCredit(37_418, 5_750)).toBe(43_168);
+    expect(basketCredit(37_418, -100)).toBe(37_418);
+    expect(basketCredit(37_418, Number.NaN)).toBe(37_418);
+  });
+
+  it('выплата = зачисление − весь журнал, логистика заказа учтена один раз', () => {
+    const issued = d('2026-11-20');
+    const basket = buildWithdrawalBasket([{ id: 'o1', issuedAt: issued, dateIssued: issued, gross: 55_700, payout: basketCredit(37_418, 5_750), units: 1 }], { holdDays: 10, schedule: 'BIWEEKLY', now: d('2026-12-01') });
+    const journal = [{ serviceAt: d('2026-11-19'), amount: 5_750 }, { serviceAt: d('2026-11-25'), amount: 1_000 }];
+    const [row] = applyPayoutDeductions(basket.payoutDailyRows, journal, { schedule: 'BIWEEKLY', today: '2026-12-08' });
+    expect(row.date).toBe('2026-12-07');
+    // Логистика 19.11 ушла в выплату 21.11; из 07.12 вычитается только расход 25.11.
+    expect(row.netAmount).toBe(42_168);
   });
 });
