@@ -311,7 +311,8 @@ export function stopWordCandidates(skuGroupId: string, keywords: AdBotKeyword[],
       if (word.length < cfg.minStopWordLength || /^\d+$/.test(word) || protectedWords.has(word) || existing.has(word)) continue;
       // Формы слова самого товара («пледы» при ключе «плед») — не мусор, а
       // целевой запрос с проблемой конверсии; общий корень от 4 букв защищает.
-      if ([...protectedWords].some((safe) => safe.length >= 4 && word.length >= 4 && (safe.startsWith(word) || word.startsWith(safe)))) continue;
+      // Сравниваем и в латинице: «pled» — тот же «плед» (09.12.2026).
+      if ([...protectedWords].some((safe) => latinForm(safe) === latinForm(word) || sameStopRoot(safe, word))) continue;
       const item = stats.get(word) ?? { word, impressions: 0, clicks: 0, queries: [] };
       item.impressions += row.impressions;
       item.clicks += row.clicks;
@@ -424,8 +425,18 @@ export type SeedSpec = {
  * и такое слово выключает саму фразу. 04.11.2026 «sochiqcha», добавленное во все объявления, обнулило показы всех
  * «sochiq…» запросов (153 объявления, ≈ 3 000 показов в день) до 07.11; «soch» так же глушит «sochiq». */
 export function stopWordClashesWithQuery(word: string, query: string): boolean {
-  const w = normalizeQuery(word);
-  return normalizeQuery(query).split(' ').some((part) => part.length >= 4 && w.length >= 4 && (part.startsWith(w) || w.startsWith(part)));
+  return normalizeQuery(query).split(' ').some((part) => sameStopRoot(word, part));
+}
+
+/** Кириллица → латиница (узбекская): «плед» → «pled», «полотенце» → «polotense». */
+const CYR_LAT: Record<string, string> = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'j', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 's', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'i', ь: '', э: 'e', ю: 'yu', я: 'ya', ў: 'o', қ: 'q', ғ: 'g', ҳ: 'h' };
+export const latinForm = (word: string) => [...normalizeQuery(word)].map((ch) => CYR_LAT[ch] ?? ch).join('').replace(/[ʻʼ'`’]/g, '');
+
+/** Общий корень от 4 букв — в любой азбуке: 09.12.2026 бот поставил минус-слово «pled» во фразы «плед розовый», «плед шерпа»…
+ * (латинские «pled…» были остановлены 05.12 без корзин, а защита сравнивала «pled» с «плед» буква в букву и не узнала товар). */
+export function sameStopRoot(a: string, b: string): boolean {
+  const x = latinForm(a), y = latinForm(b);
+  return x.length >= 4 && y.length >= 4 && (x.startsWith(y) || y.startsWith(x));
 }
 
 function mergeStopWords(current: string[], rule: SeedStopWords, limit: number, query = ''): string[] | null {

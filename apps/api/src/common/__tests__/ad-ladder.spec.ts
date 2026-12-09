@@ -160,6 +160,22 @@ describe('лестница ставок', () => {
     expect(activeCapTests('2026-11-12').filter((row) => row.campaignId === '305122')).toEqual([]);
   });
 
+  it('тест потолка 09.12.2026: белый J403 в топ-10 банных фраз до 31.12, ДРР запроса его не снимает, свой ДРР > 15 % — снимает', () => {
+    const stats = (sold: number, revenue: number, spend: number) => ({ impressions: 3000, clicks: 40, sold, revenue, spend, position: null });
+    const j = (group: string, cpm: number, top10: number, st: ReturnType<typeof stats>) => ({ ...kw(group, 'полотенце банное', cpm, top10), campaignId: '305324', stats7: st });
+    const white = j('5326345', 9_500, 54_000, stats(0, 0, 8_000));
+    const grey = j('5326346', 30_000, 50_000, stats(1, 139_000, 30_000)); // ДРР запроса 38 000 / 139 000 = 27 % > 6 %
+    const tests = activeCapTests('2026-12-09').filter((row) => row.campaignId === '305324');
+    expect(tests.map((row) => row.query)).toContain('полотенце банное');
+    expect(planLadderBids([white, grey]).find((row) => row.keyword.skuGroupId === '5326345')).toMatchObject({ role: 'other' });
+    const plan = planLadderBids([white, grey], undefined, new Set(), new Set(), {}, tests);
+    expect(plan.find((row) => row.keyword.skuGroupId === '5326345')).toMatchObject({ role: 'top', blocked: null, action: { kind: 'RAISE', newCpm: 56_000 } });
+    // свой ДРР белого 36 000 / 119 000 = 30 % > 15 % — ниже топ-10
+    const costly = j('5326345', 56_000, 54_000, stats(1, 119_000, 36_000));
+    expect(planLadderBids([costly, grey], undefined, new Set(), new Set(), {}, tests).find((row) => row.keyword.skuGroupId === '5326345')).toMatchObject({ role: 'other', blocked: 'ДРР 30.3 % > 15 %' });
+    expect(activeCapTests('2027-01-01').filter((row) => row.campaignId === '305324')).toEqual([]);
+  });
+
   it('кампания «держим в топ-10»: оба цвета в топе по любой фразе до общего потолка ставки', () => {
     const pink = { ...kw('pink', 'полотенце для рук', 15_000, 41_546), campaignId: '337334' };
     const blue = { ...kw('blue', 'полотенце для рук', 15_000, 45_000), campaignId: '337334' };

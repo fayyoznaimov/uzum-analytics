@@ -79,6 +79,13 @@ export const AD_LADDER_CAP_TESTS: LadderCapTest[] = [
   // (49 000 → 9 500), а 03.11 его объявление там дало 18 кликов и 3 продажи — покупатели брали голубое банное. Топ-10 голубого
   // стоит больше потолка банных 60 000, и j471 выпал из топ-10 запроса. Неделю держим голубой до 65 000, стоп при ДРР выше 8 %.
   { campaignId: '305122', skuGroupId: '5374111', query: 'полотенце банное', cap: 65_000, maxDrr: 8, until: '2026-11-11' },
+  // Владелец 09.12.2026 («J403 белый… 25 штук, нужно продать все до конца года, потом рынок чуть ослабнет»; «Да, до 31.12»):
+  // белое банное J403 снижено 139 000 → 119 000, за 28 дней было 2 продажи, а на «полотенце банное» лестница держала белый
+  // на минимуме — ДРР запроса по всем цветам 12,8 % > 6 %. До конца года белый держим в топ-10 банных фраз, стоп при его
+  // собственном ДРР выше 15 % (≈ 18 тыс. на штуку при прибыли ≈ 35 тыс.); потолки — как у класса (банные 60 000, узкие 30 000).
+  ...['полотенце банное', 'банное полотенце'].map((query) => ({ campaignId: '305324', skuGroupId: '5326345', query, cap: 60_000, maxDrr: 15, until: '2026-12-31' })),
+  ...['белое банное полотенце', 'белые банные полотенца', 'белое полотенце', 'махровое полотенце банное', 'полотенца банное', 'полотенце банное 500 гр', 'полотенце 70х140 хлопок', 'полотенце банное махровое']
+    .map((query) => ({ campaignId: '305324', skuGroupId: '5326345', query, cap: 30_000, maxDrr: 15, until: '2026-12-31' })),
 ];
 
 /**
@@ -453,7 +460,9 @@ export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = 
         const test = tests.find((row) => row.campaignId === keyword.campaignId && row.skuGroupId === keyword.skuGroupId && normalizeQuery(row.query) === normalizeQuery(keyword.query));
         const maxDrr = test?.maxDrr ?? classDrr;
         let verdict: { drr: number | null; blocked: string | null; severe: boolean } = exempt ? none : ladderDrrVerdict(keyword.stats7, maxDrr, judge);
-        if (!verdict.blocked && queryVerdict.blocked && !provenColour(keyword.stats7, maxDrr)) {
+        // Цвет на тесте потолка судим только по его собственному ДРР: тест и нужен, чтобы держать цвет, который запрос
+        // в целом не держал бы (09.12.2026: белый J403 на «полотенце банное» сидел на минимуме из-за ДРР запроса 12,8 %).
+        if (!test && !verdict.blocked && queryVerdict.blocked && !provenColour(keyword.stats7, maxDrr)) {
           verdict = { drr: verdict.drr, blocked: `по запросу (все цвета) ${queryVerdict.blocked}`, severe: queryVerdict.severe };
         }
         const proven = provenColour(keyword.stats7, maxDrr);

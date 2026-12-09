@@ -369,6 +369,19 @@ describe('минус-слова', () => {
     const rows = stopWordCandidates(g, [kw({ query: 'плед', stopWords: [] })], pledFeed).map((row) => row.word);
     expect(rows).not.toContain('пледы');
   });
+  it('слово товара латиницей («pled» при фразе «плед шерпа») не идёт в минус (09.12.2026)', () => {
+    const latinFeed = [
+      { skuGroupId: g, searchQuery: 'pled', impressions: 448, clicks: 4, atc: 0, sold: 0, revenue: 0 },
+      { skuGroupId: g, searchQuery: 'pledlar yopinchiq', impressions: 300, clicks: 1, atc: 0, sold: 0, revenue: 0 },
+    ];
+    const rows = stopWordCandidates(g, [kw({ query: 'плед шерпа', stopWords: [] })], latinFeed).map((row) => row.word);
+    expect(rows).not.toContain('pled');
+    expect(rows).not.toContain('pledlar');
+    expect(rows).toContain('yopinchiq');
+    expect(stopWordClashesWithQuery('pled', 'плед розовый')).toBe(true);
+    expect(stopWordClashesWithQuery('плед', 'pled ikki kishilik')).toBe(true);
+    expect(stopWordClashesWithQuery('pled', 'полотенце банное')).toBe(false);
+  });
   it('лимит Uzum 58 минус-слов: добавляем только сколько влезает', () => {
     const full = Array.from({ length: 57 }, (_, index) => `слово${index}`);
     const plan = planAdBot(input({ keywords: [kw({ stopWords: full })], feed }, { impressions: 5_000 }, { impressions: 1_000 }));
