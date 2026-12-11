@@ -89,6 +89,16 @@ export class TelegramClient {
     });
   }
 
+  /** Закрепить сообщение в чате (без звука). В группе бот должен быть админом с правом закрепления. */
+  pinChatMessage(token: string, chatId: string, messageId: number) {
+    return this.call<boolean>(token, 'pinChatMessage', { chat_id: chatId, message_id: messageId, disable_notification: true });
+  }
+
+  /** Снять закрепление с конкретного сообщения (остальные закреплённые не трогаются). */
+  unpinChatMessage(token: string, chatId: string, messageId: number) {
+    return this.call<boolean>(token, 'unpinChatMessage', { chat_id: chatId, message_id: messageId });
+  }
+
   answerCallbackQuery(token: string, callbackQueryId: string) {
     return this.call<boolean>(token, 'answerCallbackQuery', { callback_query_id: callbackQueryId });
   }

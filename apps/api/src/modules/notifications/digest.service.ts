@@ -12,6 +12,7 @@ import { IntegrationsService } from '../integrations/integrations.service';
  * Итоги в Telegram в «Время ежедневного отчёта» (Настройки → Telegram, по умолчанию 09:00 Ташкент): каждый день — вчера,
  * по понедельникам ещё прошлая неделя, 1-го числа — прошлый месяц (common/telegram-report.ts). Каждый отчёт уходит один раз:
  * отметка в NotificationLog ставится только после отправки. Выключатель — «Ежедневный отчёт» (notifyDailyDigest).
+ * Итог дня закрепляется в чате, а вчерашний открепляется (message_id хранится в payload отметки).
  */
 @Injectable()
 export class DigestService {
@@ -69,10 +70,29 @@ export class DigestService {
       delta: deltas ? { units: pick(deltas.units), revenue: pick(deltas.revenue), profit: pick(deltas.profit) } : null,
     });
     if (!options.send) return { range, sent: false, text, skipped: null };
-    const sent = await this.integrations.notifyTelegram(text, 'notifyDailyDigest');
+    const type = kind === 'day' ? 'DAILY_DIGEST' : kind === 'week' ? 'WEEKLY_DIGEST' : 'MONTHLY_DIGEST';
+    if (kind !== 'day') {
+      const sent = await this.integrations.notifyTelegram(text, 'notifyDailyDigest');
+      if (sent === false) return { range, sent: false, text, skipped: 'Telegram не принял сообщение' };
+      await this.prisma.notificationLog.create({ data: { type, dedupeKey, payload: { from: range.from, to: range.to } } });
+      return { range, sent: true, text, skipped: null };
+    }
+    // Итог дня закрепляется в чате, вчерашний открепляется — одна «закреплёнка», которая обновляется каждый день.
+    const sent = await this.integrations.notifyTelegramPinned(text, 'notifyDailyDigest', await this.lastPinnedDigest());
     if (sent === false) return { range, sent: false, text, skipped: 'Telegram не принял сообщение' };
-    await this.prisma.notificationLog.create({ data: { type: kind === 'day' ? 'DAILY_DIGEST' : kind === 'week' ? 'WEEKLY_DIGEST' : 'MONTHLY_DIGEST', dedupeKey, payload: { from: range.from, to: range.to } } });
-    return { range, sent: true, text, skipped: null };
+    if (sent.pinError) this.logger.warn(`Итог дня отправлен, но не закреплён: ${sent.pinError}`);
+    await this.prisma.notificationLog.create({ data: { type, dedupeKey, payload: { from: range.from, to: range.to, messageId: sent.messageId, pinned: sent.pinned } } });
+    return { range, sent: true, text, skipped: null, pinned: sent.pinned, pinError: sent.pinError };
+  }
+
+  /** message_id последнего закреплённого итога дня — его снимаем, когда закрепляем новый. */
+  private async lastPinnedDigest() {
+    const rows = await this.prisma.notificationLog.findMany({ where: { type: 'DAILY_DIGEST' }, orderBy: { sentAt: 'desc' }, take: 10, select: { payload: true } });
+    for (const row of rows) {
+      const payload = row.payload as { messageId?: unknown; pinned?: unknown } | null;
+      if (payload?.pinned === true && Number.isInteger(Number(payload.messageId))) return Number(payload.messageId);
+    }
+    return null;
   }
 
   /** Заказы, которые ждут выкупа сейчас (WAITING), за 150 дней — то же окно, что у «зависших» заказов в панели. */

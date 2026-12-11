@@ -635,6 +635,36 @@ export class IntegrationsService {
     return true;
   }
 
+  /**
+   * Отправить сообщение и закрепить его, сняв закрепление с предыдущего (unpinMessageId) — «закреплёнка», которая
+   * обновляется каждый день. Сначала закрепляется новое, потом снимается старое, чтобы в чате не было момента без неё.
+   * Ошибка закрепления не делает отправку неудачной: она возвращается в pinError.
+   */
+  async notifyTelegramPinned(
+    text: string,
+    option: 'notifyDailyDigest',
+    unpinMessageId?: number | null,
+  ): Promise<false | { messageId: number; pinned: boolean; pinError: string | null }> {
+    const stored = await this.getPlain(IntegrationType.TELEGRAM);
+    const token = stored?.token;
+    const chatId = String(stored?.metadata?.chatId || '');
+    if (!token || !chatId || stored?.metadata?.[option] === false) return false;
+    const message = await this.telegram.sendMessage(token, chatId, text);
+    let pinned = false;
+    let pinError: string | null = null;
+    try {
+      await this.telegram.pinChatMessage(token, chatId, message.message_id);
+      pinned = true;
+    } catch (error: any) {
+      pinError = error?.message || String(error);
+    }
+    if (pinned && unpinMessageId && unpinMessageId !== message.message_id) {
+      // Старое сообщение могли удалить или открепить руками — это не ошибка.
+      await this.telegram.unpinChatMessage(token, chatId, unpinMessageId).catch(() => undefined);
+    }
+    return { messageId: message.message_id, pinned, pinError };
+  }
+
   async testLatestOrderNotification() {
     const stored = await this.getPlain(IntegrationType.TELEGRAM);
     const token = stored?.token;
