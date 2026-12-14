@@ -41,6 +41,9 @@ export const AUTO_PRICING_DEFAULTS = {
   flowRatio: 1.2,
   flowMinWeeklyUnits: 3,
   flowRaisePercent: 2,
+  /** После снижения цены столько дней рост выкупов считаем эффектом скидки, а не спросом: 08–09.12.2026 владелец
+   * снизил цены, выкупы выросли — правило предлагало поднять обратно, и ИИ-проверка отклоняла такие советы пачками. */
+  flowAfterCutDays: 14,
   revertDropPercent: 35,
   revertWindowDays: 3,
   /** Проверку «продажи упали после повышения» делаем не позже стольких дней после него. */
@@ -568,7 +571,9 @@ function marginalTarget(
   const weeklyAverage = units28 / 4;
   if (units7 >= cfg.flowMinWeeklyUnits && units7 >= weeklyAverage * cfg.flowRatio) {
     const flow = `выкупы ${units7} шт. за 7 дн. при среднем ${days1(weeklyAverage)} шт./нед.`;
+    const cut = history.find((event) => event.rule !== 'FLOW_REVERT' && event.oldPrice !== null && event.newPrice < event.oldPrice && since(event) < cfg.flowAfterCutDays);
     if (raiseBanned) notes.push(`${flow}, но после возврата цены ${cfg.raiseBanDays} дн. не поднимаем`);
+    else if (cut) notes.push(`${flow}, но ${tashkentDay(cut.at)} цену снижали (${fmt(cut.oldPrice as number)} → ${fmt(cut.newPrice)}) — рост от скидки, ${cfg.flowAfterCutDays} дн. не поднимаем`);
     else if (input.adChange.changed) notes.push(`${flow}, но на неделе менялась реклама (${input.adChange.reason}) — поток не считаем`);
     else if (recent('FLOW', cfg.ruleCooldownDays) || recent('DEFICIT', cfg.ruleCooldownDays)) notes.push(`${flow}, цена уже поднималась в последние ${cfg.ruleCooldownDays} дн.`);
     else return { rule: 'FLOW', percent: cfg.flowRaisePercent, reason: `${flow} (×${days1(units7 / Math.max(weeklyAverage, 0.01))}) — +${cfg.flowRaisePercent}%` };
@@ -641,7 +646,17 @@ function line(row: AutoDecision) {
     ? `: ${fmt(row.currentPrice)} → ${fmt(row.newPrice)}${row.deltaPercent !== null ? ` (${row.deltaPercent > 0 ? '+' : ''}${row.deltaPercent.toLocaleString('ru-RU')}%)` : ''}`
     : '';
   const role = row.role === 'LOCOMOTIVE' ? ' 🚂' : '';
-  return `• ${row.title || row.skuId} [${row.skuId}]${role}${price}${where} — ${row.reason}`;
+  // Комментарий ИИ к одобренному изменению остаётся в журнале PriceChange; в Telegram — только причина правила
+  // (владелец 14.12.2026: «читать лень, только выжимку»).
+  return `• ${row.title || row.skuId} [${row.skuId}]${role}${price}${where} — ${row.reason.replace(/; ИИ: [^;]*$/, '')}`;
+}
+
+/**
+ * Есть ли в плане что-то для владельца: изменение, совет или «сделать вручную». Пустой отчёт («изменений нет»,
+ * «ИИ одобрил 0 из 18») дважды в день в Telegram не идёт — только в журнал API.
+ */
+export function autoPricingActionable(plan: AutoPricingPlan): boolean {
+  return plan.changes.length + plan.deferred.length + plan.recommendations.length > 0;
 }
 
 /** Текст отчёта, разбитый на сообщения до ~3900 символов. */
@@ -672,9 +687,11 @@ export function formatAutoPricingReport(plan: AutoPricingPlan, options: AutoPric
   }
   const skipped = new Map<string, number>();
   for (const row of plan.skips) skipped.set(row.reason, (skipped.get(row.reason) ?? 0) + 1);
+  // Сколько ИИ отклонил и одна причина-пример: «одобрено 0 из 18» без объяснения владелец понять не мог.
+  const rejected = plan.holds.filter((row) => row.reason.includes('ИИ отклонил: '));
+  if (rejected.length) lines.push(`ИИ отклонил ${rejected.length}, например ${rejected[0].title || rejected[0].skuId}: ${rejected[0].reason.split('ИИ отклонил: ')[1]}`, '');
   if (skipped.size) lines.push(`Пропущено: ${[...skipped].map(([reason, count]) => `${reason} — ${count}`).join(', ')}`);
   lines.push(`Без изменений: ${plan.holds.length} SKU`);
-  lines.push('Продажи и маржа — по выкупам (дата выдачи, без возвратов); маржа — оценка по выплатам Uzum и фактической рекламе за 90 дней.');
 
   const chunks: string[] = [];
   let current = '';

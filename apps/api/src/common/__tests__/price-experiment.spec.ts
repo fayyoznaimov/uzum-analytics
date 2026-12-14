@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateExperiment, evaluateMarketing, excludedExperiment, experimentReport, ordersByWindow, overlappingRange, parseExcludedDays, summarizeExperiments } from '../price-experiment';
+import { evaluateExperiment, evaluateMarketing, excludedExperiment, experimentReport, judgeRaise, ordersByWindow, overlappingRange, parseExcludedDays, rejudgeStored, summarizeExperiments } from '../price-experiment';
 
 const t = (orders: number, days = 7, views = orders * 80) => ({ impressions: views * 9, views, carts: orders * 3, orders, days });
 
@@ -33,6 +33,30 @@ describe('оценка ценового эксперимента', () => {
     expect(evaluateExperiment({ changed: { before: t(10), after: t(11) }, control: null, priceChangePercent: -3 }).verdict).toBe('NO_EFFECT');
     expect(evaluateExperiment({ changed: { before: t(4), after: t(5) }, control: null, priceChangePercent: -3 }).verdict).toBe('INSUFFICIENT');
   });
+  it('повышение судим по выручке относительно контроля, а не по штукам товара', () => {
+    // HAVANA 11.11.2026: SKU −44 %, контроль −38 % при цене +12,9 % — упал весь товар, цена ни при чём.
+    expect(judgeRaise({ ordersChangePercent: -44, controlOrdersChangePercent: -38, priceChangePercent: 12.9 }).verdict).toBe('NO_EFFECT');
+    // Сердечки 02.11.2026: штук −17 % при цене +22,5 % — денег столько же.
+    expect(judgeRaise({ ordersChangePercent: -17, controlOrdersChangePercent: null, priceChangePercent: 22.5 }).verdict).toBe('NO_EFFECT');
+    // J471 30.11.2026: SKU −48 %, контроль −11 % при цене +5,3 % — настоящий вред.
+    expect(judgeRaise({ ordersChangePercent: -48, controlOrdersChangePercent: -11, priceChangePercent: 5.3 }).verdict).toBe('HURT');
+    expect(judgeRaise({ ordersChangePercent: 5, controlOrdersChangePercent: 0, priceChangePercent: 12 }).verdict).toBe('HELPED');
+  });
+
+  it('повышение без вывода: товар закончился или контроль обвалился', () => {
+    // J471 09.11.2026: контроль −100 % — контрольные SKU распроданы.
+    expect(judgeRaise({ ordersChangePercent: -8, controlOrdersChangePercent: -100, priceChangePercent: 11.6 }).verdict).toBe('INSUFFICIENT');
+    const soldOut = evaluateExperiment({ changed: { before: t(12), after: t(4) }, control: null, priceChangePercent: 7, changedSoldOut: true });
+    expect(soldOut.verdict).toBe('INSUFFICIENT');
+    expect(soldOut.note).toContain('товар закончился');
+  });
+
+  it('старые вердикты повышений пересчитываются для опыта магазина, снижения не трогаются', () => {
+    expect(rejudgeStored({ verdict: 'HURT', priceChangePercent: 12.9, ordersChangePercent: -44, controlOrdersChangePercent: -38 })).toBe('NO_EFFECT');
+    expect(rejudgeStored({ verdict: 'HURT', priceChangePercent: -5, ordersChangePercent: -44, controlOrdersChangePercent: -38 })).toBe('HURT');
+    expect(rejudgeStored({ verdict: 'INSUFFICIENT', priceChangePercent: 12, ordersChangePercent: null, controlOrdersChangePercent: null })).toBe('INSUFFICIENT');
+  });
+
   it('сводка опыта отдельно по снижениям и повышениям, «мало данных» не учитывается', () => {
     const text = summarizeExperiments([
       { priceChangePercent: -4, verdict: 'CANNIBALIZED' },
@@ -40,9 +64,9 @@ describe('оценка ценового эксперимента', () => {
       { priceChangePercent: 3, verdict: 'HELPED' },
       { priceChangePercent: 2, verdict: 'INSUFFICIENT' },
     ]);
-    expect(text).toContain('снижения цены (2)');
+    expect(text).toContain('снижения цены (2, в среднем -3%)');
     expect(text).toContain('перетянуло с других цветов 1');
-    expect(text).toContain('повышения цены (1): помогло 1');
+    expect(text).toContain('повышения цены (1, в среднем +3%): помогло 1');
     expect(summarizeExperiments([{ priceChangePercent: -1, verdict: 'INSUFFICIENT' }])).toBeNull();
   });
 });

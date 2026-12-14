@@ -10,6 +10,7 @@ import {
   AutoPricingSkuInput,
   daysOfStock,
   evaluateSku,
+  autoPricingActionable,
   formatAutoPricingReport,
   isUnusedCost,
   marginPercent,
@@ -237,6 +238,15 @@ describe('evaluateSku: маржинальные', () => {
     expect(decision.metrics.units7).toBe(7);
   });
 
+  it('поток после недавнего снижения цены — это эффект скидки, не поднимаем 14 дней', () => {
+    const cut = event({ at: at('2026-09-18'), rule: null, oldPrice: 34_000, newPrice: 30_000 });
+    const held = evaluate({ buyouts: flowing(), history: [cut] });
+    expect(held.status).toBe('HOLD');
+    expect(held.reason).toContain('рост от скидки');
+    const old = event({ at: at('2026-09-05'), rule: null, oldPrice: 34_000, newPrice: 30_000 });
+    expect(evaluate({ buyouts: flowing(), history: [old] })).toMatchObject({ status: 'CHANGE', rule: 'FLOW' });
+  });
+
   it('поток меньше 3 шт. в неделю — не поднимаем', () => {
     expect(evaluate({ buyouts: buyouts(-7, -6, 1) }).rule).not.toBe('FLOW');
   });
@@ -388,6 +398,12 @@ describe('запуск целиком', () => {
     expect(text).toContain('Рекомендую изменить (1):');
     expect(text).toMatch(/30\s000 → 30\s900/);
     expect(text).toContain('нулевой остаток — 2');
+    expect(autoPricingActionable(plan)).toBe(true);
+
+    // ИИ отклонил всё: в отчёте число и одна причина, а слать владельцу нечего.
+    const rejectedAll = { ...plan, changes: [], recommendations: [], deferred: [], holds: [{ ...plan.changes[0], status: 'HOLD' as const, reason: 'запас 6 дн. < 7 — +3%; ИИ отклонил: рост после ручного снижения' }] };
+    expect(autoPricingActionable(rejectedAll)).toBe(false);
+    expect(formatAutoPricingReport(rejectedAll, { apply: false, label: '26.09 09:30', stockNote: null, maxChangesPerRun: 20 })[0]).toContain('ИИ отклонил 1, например');
 
     const many = planAutoPricingRun(Array.from({ length: 60 }, (_, index) => change(String(index), 'SLOW')), { maxChangesPerRun: 60 });
     const chunks = formatAutoPricingReport(many, { apply: true, label: '26.09 19:30', stockNote: 'нет данных', maxChangesPerRun: 60, outcomes: [{ skuId: '0', ok: true, message: 'Uzum: 30 900' }] });

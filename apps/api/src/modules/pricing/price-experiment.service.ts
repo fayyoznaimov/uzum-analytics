@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import {
   evaluateExperiment,
   evaluateMarketing,
+  rejudgeStored,
   excludedExperiment,
   excludedMarketing,
   ExperimentOrderItem,
@@ -129,6 +130,7 @@ export class PriceExperimentService {
           control: hasControl ? { before: total(isControl, 'before'), after: total(isControl, 'after') } : null,
           priceChangePercent,
           uncontrolledSkus: [...funnel.keys()].filter((sku) => !isChanged(sku) && !isControl(sku)).length,
+          changedSoldOut: priceChangePercent > 0 ? await this.soldOutAfter(productId, [...changedSkus].map(String), day, to) : false,
         });
         const evaluation = { ...result, window: { from, day, to }, skus: [...changedSkus], controlSkus: [...funnel.keys()].filter(isControl) } as unknown as Prisma.InputJsonValue;
         await this.prisma.priceChange.updateMany({ where: { id: { in: rows.map((row) => row.id) } }, data: { evaluation, evaluatedAt: now } });
@@ -165,9 +167,24 @@ export class PriceExperimentService {
     for (const row of rows) {
       const result = row.evaluation as unknown as (ExperimentResult & { window?: { day: string } }) | null;
       if (!result?.verdict) continue;
-      seen.set(`${row.productExternalId}|${result.window?.day ?? tashkentDay(row.createdAt)}|${Math.sign(result.priceChangePercent)}`, { priceChangePercent: result.priceChangePercent, verdict: result.verdict });
+      seen.set(`${row.productExternalId}|${result.window?.day ?? tashkentDay(row.createdAt)}|${Math.sign(result.priceChangePercent)}`, { priceChangePercent: result.priceChangePercent, verdict: rejudgeStored(result) });
     }
     return summarizeExperiments([...seen.values()]);
+  }
+
+  /**
+   * Повышают обычно последние штуки: если после повышения у половины и более изменённых SKU остаток дошёл до нуля
+   * (снимки остатков в окне «после»), заказы упали из-за пустой полки, а не цены. Нет снимков — считаем, что товар был.
+   */
+  private async soldOutAfter(productId: string, skuExternalIds: string[], day: string, to: string): Promise<boolean> {
+    const skus = await this.prisma.sku.findMany({ where: { externalId: { in: skuExternalIds }, product: { externalId: productId } }, select: { id: true } });
+    if (!skus.length) return false;
+    const empty = await this.prisma.stockSnapshot.findMany({
+      where: { skuId: { in: skus.map((sku) => sku.id) }, amount: { lte: 0 }, capturedAt: { gte: new Date(`${day}T00:00:00+05:00`), lt: new Date(`${shiftDay(to, 1)}T00:00:00+05:00`) } },
+      select: { skuId: true },
+      distinct: ['skuId'],
+    });
+    return empty.length * 2 >= skus.length;
   }
 
   /** Синхронизация заказов дошла до дня после окна — значит, заказы окна в учёте полные. */

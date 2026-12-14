@@ -118,6 +118,8 @@ export const EXPERIMENT_DEFAULTS = {
   minOrders: 10,
   /** Изменение по товару в пределах ±этого % считаем «эффекта нет». */
   noEffectPercent: 15,
+  /** Контроль упал сильнее этого % — похоже, кончился товар: повышение по нему не судим. */
+  controlCollapsePercent: 60,
 };
 
 const perDay = (t: FunnelTotals, key: keyof Omit<FunnelTotals, 'days'>) => (t.days > 0 ? t[key] / t.days : 0);
@@ -134,7 +136,7 @@ const pct = (value: number | null) => (value === null ? '—' : `${value > 0 ? '
  * бы «помогло» +144%, хотя разбор 04.10 показал каннибализацию (базовая цена 28.09 менялась у всех 36 SKU).
  */
 export function evaluateExperiment(
-  input: { changed: { before: FunnelTotals; after: FunnelTotals }; control: { before: FunnelTotals; after: FunnelTotals } | null; priceChangePercent: number; uncontrolledSkus?: number },
+  input: { changed: { before: FunnelTotals; after: FunnelTotals }; control: { before: FunnelTotals; after: FunnelTotals } | null; priceChangePercent: number; uncontrolledSkus?: number; changedSoldOut?: boolean },
   cfg = EXPERIMENT_DEFAULTS,
 ): ExperimentResult {
   const { changed, control, priceChangePercent } = input;
@@ -152,6 +154,7 @@ export function evaluateExperiment(
   if (!control && (input.uncontrolledSkus ?? 0) > 0) {
     return { ...base, productOrdersChangePercent: null, verdict: 'INSUFFICIENT', note: `нет контроля: у остальных SKU товара с заказами (${input.uncontrolledSkus}) цена в окне тоже менялась — эффект не отделить (заказы SKU ${pct(ordersChangePercent)})` };
   }
+  if (priceChangePercent > 0) return { ...base, ...judgeRaise({ ordersChangePercent, controlOrdersChangePercent, priceChangePercent, changedSoldOut: input.changedSoldOut }, cfg) };
   const product = productOrdersChangePercent;
   const own = ordersChangePercent ?? 0;
   const ctrl = controlOrdersChangePercent;
@@ -164,10 +167,41 @@ export function evaluateExperiment(
   if (Math.abs(product) <= cfg.noEffectPercent) {
     return { ...base, verdict: 'NO_EFFECT', note: `${direction} не изменило продажи товара (${details})` };
   }
-  // Для снижения «помогло» = товар вырос; для повышения «помогло» = товар не упал
-  // сверх порога (выше уже отсечено как NO_EFFECT), т.е. рост — тоже успех.
+  // Сюда доходят только снижения (повышения судит judgeRaise): «помогло» = товар вырос.
   const helped = product > 0;
   return { ...base, verdict: helped ? 'HELPED' : 'HURT', note: `${direction} ${helped ? 'дало рост' : 'снизило продажи'} товара (${details})` };
+}
+
+/**
+ * Повышение цены судим по деньгам и относительно контроля, а не по штукам товара целиком. До 14.12.2026
+ * «навредило» значило «заказов по товару стало меньше на 15 %», и все 8 повышений за 90 дней получили этот
+ * вердикт: HAVANA 11.11 — SKU −44 %, контроль −38 % (упал весь товар, цена ни при чём); J471 09.11 и 11.11 —
+ * контроль −100 % (товар кончился); Сердечки 02.11 — штук −17 % при цене +22,5 % (денег столько же).
+ * ИИ-проверка автоцен видела «повышения: навредило 8 из 8» и отклоняла каждое («одобрено 0 из 18»).
+ * Повышают обычно последние штуки, поэтому changedSoldOut (товар закончился в окне «после») — «мало данных».
+ */
+export function judgeRaise(
+  input: { ordersChangePercent: number | null; controlOrdersChangePercent: number | null; priceChangePercent: number; changedSoldOut?: boolean },
+  cfg = EXPERIMENT_DEFAULTS,
+): Pick<ExperimentResult, 'verdict' | 'note'> {
+  const own = input.ordersChangePercent ?? 0;
+  const ctrl = input.controlOrdersChangePercent;
+  if (input.changedSoldOut) return { verdict: 'INSUFFICIENT', note: `после повышения товар закончился — падение заказов (${pct(own)}) не про цену` };
+  if (ctrl !== null && ctrl <= -cfg.controlCollapsePercent) {
+    return { verdict: 'INSUFFICIENT', note: `контрольные SKU почти перестали продаваться (${pct(ctrl)}) — похоже, кончился товар, эффект цены не отделить (заказы SKU ${pct(own)})` };
+  }
+  // Штуки относительно контроля (общий тренд товара вычитаем), затем деньги: штуки × новая цена.
+  const relativeUnits = ctrl === null ? own : ((100 + own) / (100 + ctrl) - 1) * 100;
+  const money = ((1 + relativeUnits / 100) * (1 + input.priceChangePercent / 100) - 1) * 100;
+  const details = `заказы SKU ${pct(own)}, контроль ${pct(ctrl)}, выручка к контролю ${pct(money)}`;
+  if (Math.abs(money) <= cfg.noEffectPercent) return { verdict: 'NO_EFFECT', note: `повышение не изменило выручку: штук меньше, цена выше (${details})` };
+  return money > 0 ? { verdict: 'HELPED', note: `повышение дало рост выручки (${details})` } : { verdict: 'HURT', note: `повышение снизило выручку (${details})` };
+}
+
+/** Вердикт для опыта магазина: повышения, оценённые до 14.12.2026 по штукам, пересчитываются по сохранённым процентам. */
+export function rejudgeStored(result: Pick<ExperimentResult, 'verdict' | 'priceChangePercent' | 'ordersChangePercent' | 'controlOrdersChangePercent'>): ExperimentVerdict {
+  if (!(result.priceChangePercent > 0) || result.verdict === 'INSUFFICIENT') return result.verdict;
+  return judgeRaise(result).verdict;
 }
 
 export const VERDICT_LABELS: Record<ExperimentVerdict, string> = {
@@ -185,7 +219,9 @@ export function summarizeExperiments(rows: Array<{ priceChangePercent: number; v
   const line = (label: string, list: typeof known) => {
     if (!list.length) return null;
     const count = (verdict: ExperimentVerdict) => list.filter((row) => row.verdict === verdict).length;
-    return `${label} (${list.length}): помогло ${count('HELPED')}, без эффекта ${count('NO_EFFECT')}, перетянуло с других цветов ${count('CANNIBALIZED')}, навредило ${count('HURT')}`;
+    // Средний сдвиг — чтобы было видно, о каких шагах этот опыт: ручные +15–20 % мало говорят о шаге правила +5 000 сум.
+    const average = Math.round(list.reduce((total, row) => total + row.priceChangePercent, 0) / list.length);
+    return `${label} (${list.length}, в среднем ${average > 0 ? '+' : ''}${average}%): помогло ${count('HELPED')}, без эффекта ${count('NO_EFFECT')}, перетянуло с других цветов ${count('CANNIBALIZED')}, навредило ${count('HURT')}`;
   };
   return [line('снижения цены', known.filter((row) => row.priceChangePercent < 0)), line('повышения цены', known.filter((row) => row.priceChangePercent > 0))]
     .filter(Boolean)

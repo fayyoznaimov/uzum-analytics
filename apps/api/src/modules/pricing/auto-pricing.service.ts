@@ -12,6 +12,7 @@ import {
   AutoDecision,
   AutoPriceEvent,
   AutoPricingConfig,
+  autoPricingActionable,
   AutoPricingOutcome,
   AutoPricingPlan,
   AutoPricingSkuInput,
@@ -119,7 +120,10 @@ export class AutoPricingService {
       const messages = formatAutoPricingReport(plan, {
         apply: options.apply, label, stockNote: notes.length ? notes.join('; ') : null, aiNote, outcomes, maxChangesPerRun: cfg.maxChangesPerRun,
       });
-      if (options.notify) {
+      // Нечего решать и нечего чинить — владельцу не пишем (отчёт остаётся в ответе и журнале API).
+      const worthSending = autoPricingActionable(plan) || notes.length > 0 || /не выполнена/.test(aiNote ?? '');
+      if (options.notify && !worthSending) this.logger.log(`Автоцены: предложений нет${aiNote ? ` (${aiNote})` : ''} — в Telegram не отправляем`);
+      if (options.notify && worthSending) {
         for (const text of messages) {
           if (!(await this.integrations.notifyTelegram(text, 'notifyAgents'))) {
             this.logger.warn('Автоцены: отчёт не отправлен — Telegram не настроен или выключено «Автоцены и реклама»');
