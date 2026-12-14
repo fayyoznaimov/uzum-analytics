@@ -163,11 +163,18 @@ export class PriceExperimentService {
       select: { evaluation: true, productExternalId: true, createdAt: true },
     });
     // Одна строка эксперимента записана на каждый его SKU — считаем эксперименты, а не строки.
-    const seen = new Map<string, { priceChangePercent: number; verdict: ExperimentVerdict }>();
+    const seen = new Map<string, { priceChangePercent: number; verdict: ExperimentVerdict; productId: string; skus: string[]; window?: { day: string; to?: string } }>();
     for (const row of rows) {
-      const result = row.evaluation as unknown as (ExperimentResult & { window?: { day: string } }) | null;
+      const result = row.evaluation as unknown as (ExperimentResult & { window?: { day: string; to?: string }; skus?: unknown[] }) | null;
       if (!result?.verdict) continue;
-      seen.set(`${row.productExternalId}|${result.window?.day ?? tashkentDay(row.createdAt)}|${Math.sign(result.priceChangePercent)}`, { priceChangePercent: result.priceChangePercent, verdict: rejudgeStored(result) });
+      seen.set(`${row.productExternalId}|${result.window?.day ?? tashkentDay(row.createdAt)}|${Math.sign(result.priceChangePercent)}`, {
+        priceChangePercent: result.priceChangePercent, verdict: rejudgeStored(result), productId: row.productExternalId, skus: (result.skus ?? []).map(String), window: result.window,
+      });
+    }
+    // Повышения, оценённые до проверки остатка (14.12.2026): «навредило» при пустой полке в окне «после» — не про цену.
+    for (const item of seen.values()) {
+      if (item.verdict !== 'HURT' || !(item.priceChangePercent > 0) || !item.window?.to || !item.skus.length) continue;
+      if (await this.soldOutAfter(item.productId, item.skus, item.window.day, item.window.to).catch(() => false)) item.verdict = 'INSUFFICIENT';
     }
     return summarizeExperiments([...seen.values()]);
   }
