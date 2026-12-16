@@ -192,7 +192,7 @@ describe('лестница ставок', () => {
     expect([...launchCampaigns('2026-10-20', { '337334': '2026-11-01' })]).toEqual(['337334']);
     expect([...launchCampaigns('2026-11-02', { '337334': '2026-11-01' })]).toEqual([]);
     // 04.11.2026 («лишь бы не просрать деньги»): льгота и тесты потолков Сердечек сняты — ДРР 53 % за 7 дней.
-    expect([...launchCampaigns('2026-11-16')]).toEqual(['350238', '357288']); // только новый плед; льгота 04.11 снята; 13–15.11 — тест Сердечек (см. ниже)
+    expect([...launchCampaigns('2026-11-16')]).toEqual(['350238', '357288', '357289']); // только новый плед; льгота 04.11 снята; 13–15.11 — тест Сердечек (см. ниже)
     expect(activeCapTests('2026-11-10').filter((row) => row.campaignId === '337334')).toEqual([]);
   });
 
@@ -343,17 +343,18 @@ describe('лестница ставок', () => {
     expect(planLadderBids([{ ...chrome, query: 'sochiq yuz va hammom uchun' }], undefined, undefined, undefined, undefined, [], undefined, [], yields)[0]).toMatchObject({ role: 'top' });
   });
 
-  it('новинки 16.12.2026: халат — до 45 000 и льгота по ДРР до 30.12, кухонное — не дороже 15 000 и без льготы', () => {
+  it('новинки 16.12.2026: халат — до 45 000 и льгота по ДРР до 30.12, кухонное — топ-10 до 70 000 и та же льгота', () => {
     expect(ladderCampaigns()).toEqual(expect.arrayContaining(['357288', '357289']));
     expect(launchCampaigns('2026-12-30').has('357288')).toBe(true);
     expect(launchCampaigns('2026-12-31').has('357288')).toBe(false);
-    expect(launchCampaigns('2026-12-16').has('357289')).toBe(false);
+    expect(launchCampaigns('2026-12-30').has('357289')).toBe(true);
+    expect(launchCampaigns('2026-12-31').has('357289')).toBe(false);
     const robe = (top10: number) => ({ ...kw('6924490', 'банный халат', 25_000, top10), campaignId: '357288' });
     expect(planLadderBids([robe(40_000)])[0]).toMatchObject({ role: 'top' });
     expect(planLadderBids([robe(60_000)])[0]).toMatchObject({ role: 'other' });
     const kitchen = (top10: number) => ({ ...kw('6926638', 'полотенце для кухни', 9_500, top10), campaignId: '357289' });
-    expect(planLadderBids([kitchen(13_000)])[0]).toMatchObject({ role: 'top' });
-    expect(planLadderBids([kitchen(42_000)])[0]).toMatchObject({ role: 'other', action: null });
+    expect(planLadderBids([kitchen(42_000)])[0]).toMatchObject({ role: 'top', action: { newCpm: 43_500 } });
+    expect(planLadderBids([kitchen(80_000)])[0]).toMatchObject({ role: 'other', action: null });
     // «бани»/«банный» в запросе халата — не размер полотенца: у SKU «HALAT-СИНИЙ-56» размера полотенца нет, остаток считается весь.
     expect(colourStockBlock('bani xalat', [{ title: 'FAYYOZ-HALAT-ПУДР-54', quantity: 5 }, { title: 'FAYYOZ-HALAT-ПУДР-56', quantity: 4 }], 5)).toBeNull();
   });
