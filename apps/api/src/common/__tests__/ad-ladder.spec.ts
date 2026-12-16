@@ -343,7 +343,7 @@ describe('лестница ставок', () => {
     expect(planLadderBids([{ ...chrome, query: 'sochiq yuz va hammom uchun' }], undefined, undefined, undefined, undefined, [], undefined, [], yields)[0]).toMatchObject({ role: 'top' });
   });
 
-  it('новинки 16.12.2026: халат — до 45 000 и льгота по ДРР до 30.12, кухонное — топ-10 до 70 000 и та же льгота', () => {
+  it('новинки 16.12.2026: халат и кухонное — топ-10 до 70 000, льгота по ДРР до 30.12', () => {
     expect(ladderCampaigns()).toEqual(expect.arrayContaining(['357288', '357289']));
     expect(launchCampaigns('2026-12-30').has('357288')).toBe(true);
     expect(launchCampaigns('2026-12-31').has('357288')).toBe(false);
@@ -351,7 +351,8 @@ describe('лестница ставок', () => {
     expect(launchCampaigns('2026-12-31').has('357289')).toBe(false);
     const robe = (top10: number) => ({ ...kw('6924490', 'банный халат', 25_000, top10), campaignId: '357288' });
     expect(planLadderBids([robe(40_000)])[0]).toMatchObject({ role: 'top' });
-    expect(planLadderBids([robe(60_000)])[0]).toMatchObject({ role: 'other' });
+    expect(planLadderBids([robe(57_000)])[0]).toMatchObject({ role: 'top', action: { newCpm: 59_000 } });
+    expect(planLadderBids([robe(80_000)])[0]).toMatchObject({ role: 'other' });
     const kitchen = (top10: number) => ({ ...kw('6926638', 'полотенце для кухни', 9_500, top10), campaignId: '357289' });
     expect(planLadderBids([kitchen(42_000)])[0]).toMatchObject({ role: 'top', action: { newCpm: 43_500 } });
     expect(planLadderBids([kitchen(80_000)])[0]).toMatchObject({ role: 'other', action: null });
@@ -369,12 +370,12 @@ describe('лестница ставок', () => {
     expect(yields('2026-12-24')).toHaveLength(0);
   });
 
-  it('новый плед 3624242: до 45 000 и ДРР 12 % с 05.12, неделю без стопа по ДРР; второй цвет — только если сам продаёт', () => {
+  it('новый плед 3624242: до 70 000 и ДРР 20 % с 16.12, неделю без стопа по ДРР; второй цвет — только если сам продаёт', () => {
     expect(ladderCampaigns()).toContain('350238');
     expect(launchCampaigns('2026-11-30').has('350238')).toBe(true);
     expect(launchCampaigns('2026-12-01').has('350238')).toBe(false);
     const focus = activeFocus('2026-11-23');
-    expect(focusFor('350238', 'плед', focus)).toEqual({ maxDrr: 12, position: null, cap: 45_000, reach: null, colors: 2 });
+    expect(focusFor('350238', 'плед', focus)).toEqual({ maxDrr: 20, position: null, cap: 70_000, reach: null, colors: 2 });
     const plaid = (g: string, cpm: number, top10: number) => ({ ...kw(g, 'плед', cpm, top10), campaignId: '350238' });
     // «плед» — класс «остальные» (20 000, один цвет): без акцента оба ниже топа, с акцентом первый в топ-10 (40 000 + 3 % → 41 500).
     expect(planLadderBids([plaid('green', 30_000, 40_000), plaid('pink', 30_000, 40_000)]).map((row) => row.role)).toEqual(['other', 'other']);
@@ -385,9 +386,10 @@ describe('лестница ставок', () => {
     expect(planLadderBids([plaid('green', 30_000, 40_000), { ...plaid('pink', 30_000, 40_000), stats7: sells }], undefined, undefined, undefined, undefined, [], undefined, focus).map((row) => [row.keyword.skuGroupId, row.role])).toEqual([['pink', 'top'], ['green', 'other']]);
     // Продают оба — оба в топ-10 (акцент пледа — два цвета).
     expect(planLadderBids([{ ...plaid('green', 30_000, 40_000), stats7: sells }, { ...plaid('pink', 30_000, 40_000), stats7: sells }], undefined, undefined, undefined, undefined, [], undefined, focus).map((row) => row.role)).toEqual(['top', 'top']);
-    // Потолок 45 000 (до 05.12 был 70 000): топ-10 за 43 000 берём (43 000 + 3 % → 44 500), за 60 700 — уже нет.
+    // Потолок 70 000 (05–16.12 был 45 000): топ-10 за 43 000 и за 60 700 берём, за 80 000 — нет.
     expect(planLadderBids([plaid('green', 20_000, 43_000)], undefined, undefined, undefined, undefined, [], undefined, focus)[0]).toMatchObject({ role: 'top', action: { newCpm: 44_500 } });
-    expect(planLadderBids([plaid('green', 30_000, 60_700)], undefined, undefined, undefined, undefined, [], undefined, focus)[0]).toMatchObject({ role: 'other', action: null });
+    expect(planLadderBids([plaid('green', 30_000, 60_700)], undefined, undefined, undefined, undefined, [], undefined, focus)[0]).toMatchObject({ role: 'top', action: { newCpm: 63_000 } });
+    expect(planLadderBids([plaid('green', 30_000, 80_000)], undefined, undefined, undefined, undefined, [], undefined, focus)[0]).toMatchObject({ role: 'other', action: null });
   });
 
   it('тест Сердечек 13–15.11: широкие фразы за 80 % охвата до 70 000, узкие — по акценту, ДРР не стопит', () => {
