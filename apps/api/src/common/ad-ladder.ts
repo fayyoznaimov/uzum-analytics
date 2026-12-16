@@ -175,7 +175,9 @@ export const AD_LADDER_FOCUS: LadderFocus[] = [
   // 05.12.2026 владелец: «рекламу чуть-чуть убавляем» — за 12 дней кампания потратила 600 000 при ДРР 27 % (прибыль пледа до
   // рекламы 630 000), серый и зелёный 200×220 раскуплены. Потолок 70 000 → 45 000, ДРР 20 % → 12 %: фразы дороже
   // 12 % уходят из топ-10, дороже 24 % — на минимум.
-  { campaignId: '350238', maxDrr: 12, cap: 45_000, colors: 2, until: '2026-12-21', note: 'Новый плед: розовый и кремовый 180×200 в топ-10 (зелёный раскуплен), ставка до 45 000, ДРР до 12 %' },
+  // 16.12.2026 поставка: тёмно-зелёный 6738706 и серый 6738707 200×220 снова на складе, розовый и кремовый 180×200 кончаются (минимум
+  // по остатку). Фразы разведены посевом seed-plaid-restock-2026-12-16: «плед…» — зелёному, «покрывало…» — серому. Режим — до Нового года.
+  { campaignId: '350238', maxDrr: 12, cap: 45_000, colors: 2, until: '2026-12-31', note: 'Новый плед: тёмно-зелёный и серый 200×220 в топ-10, ставка до 45 000, ДРР до 12 %' },
 ];
 
 export function activeFocus(today: string, table: LadderFocus[] = AD_LADDER_FOCUS): LadderFocus[] {
@@ -217,9 +219,9 @@ export const AD_LADDER_YIELD: LadderYield[] = [
  */
 const ORGANIC_SEEN = '2026-12-14';
 const ORGANIC_UNTIL = '2026-12-21';
-const organic = (campaignId: string, query: string, place: number): LadderYield => ({
-  campaignId, query: new RegExp(`^${normalizeQuery(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), from: ORGANIC_SEEN, until: ORGANIC_UNTIL,
-  to: `органике (карточка ${place}-я без рекламы, ${ORGANIC_SEEN.slice(8, 10)}.${ORGANIC_SEEN.slice(5, 7)})`, note: `в органике ${place}-я: «${query}»`,
+const organic = (campaignId: string, query: string, place: number, seen = ORGANIC_SEEN, until = ORGANIC_UNTIL): LadderYield => ({
+  campaignId, query: new RegExp(`^${normalizeQuery(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), from: seen, until,
+  to: `органике (карточка ${place}-я без рекламы, ${seen.slice(8, 10)}.${seen.slice(5, 7)})`, note: `в органике ${place}-я: «${query}»`,
 });
 export const AD_LADDER_ORGANIC: LadderYield[] = [
   // HAVANA 286528 — 16
@@ -245,6 +247,9 @@ export const AD_LADDER_ORGANIC: LadderYield[] = [
   organic('305324', 'полотенце комплект', 7), organic('305324', 'полотенце набор', 4),
   // Плед YD 305326 — 1
   organic('305326', 'пляжное полотенце', 2),
+  // Новый плед 350238 — 3, снимок 16.12.2026: зелёный и серый после поставки стоят в топ-10 без рекламы
+  organic('350238', 'плед на диван', 2, '2026-12-16', '2026-12-23'), organic('350238', 'плед на кровать', 4, '2026-12-16', '2026-12-23'),
+  organic('350238', 'плед для дивана', 7, '2026-12-16', '2026-12-23'),
   // Сауна 332097 — 2
   organic('332097', 'большое полотенце', 4), organic('332097', 'полотенце для сауны', 3),
   // Сердечки 337334 — 8

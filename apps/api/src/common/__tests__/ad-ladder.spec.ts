@@ -268,8 +268,8 @@ describe('лестница ставок', () => {
     const focus = activeFocus('2026-11-16'); // после теста Сердечек 13–15.11
     expect(focus).toHaveLength(5);
     expect(activeFocus('2026-11-13')).toHaveLength(6);
-    expect(activeFocus('2026-12-04')).toHaveLength(2); // новый плед — до 21.12, сауна — до 31.12
-    expect(activeFocus('2026-12-22')).toHaveLength(1);
+    expect(activeFocus('2026-12-04')).toHaveLength(2); // новый плед и сауна — до 31.12
+    expect(activeFocus('2026-12-22')).toHaveLength(2);
     expect(activeFocus('2027-01-01')).toHaveLength(0);
     expect(focusDrr('337334', 'полотенце для лица', focus)).toBe(20); // Сердечки с 12.11.2026 — 20 %, ставка до 45 000; с 24.11 топ-10 вместо топ-5
     expect(focusFor('337334', 'полотенце для лица', focus)).toEqual({ maxDrr: 20, position: null, cap: 45_000, reach: null, colors: null });
@@ -320,8 +320,8 @@ describe('лестница ставок', () => {
   });
 
   it('органика: карточка в топ-10 без рекламы — её цвета по этому запросу на минимум (снимок 14.12, неделя)', () => {
-    expect(activeYield('2026-12-14').length).toBe(2 + AD_LADDER_ORGANIC.length);
-    expect(activeYield('2026-12-22').map((row) => row.campaignId)).toEqual(['305122', '305324']);
+    expect(activeYield('2026-12-16').length).toBe(2 + AD_LADDER_ORGANIC.length); // с 16.12 — и три запроса нового пледа
+    expect(activeYield('2026-12-24').map((row) => row.campaignId)).toEqual(['305122', '305324']);
     const yields = activeYield('2026-12-14');
     // HAVANA «sochiq yuz va hammom»: 7-я органикой, рекламой крутились ещё 4 цвета.
     const chrome = { ...kw('5856537', 'Sochiq yuz va  hammom', 22_000, 18_000), campaignId: '286528' };
@@ -341,6 +341,16 @@ describe('лестница ставок', () => {
     // Тот же запрос у другой карточки (J471 там 19-я органикой) и похожий запрос HAVANA — без изменений.
     expect(planLadderBids([{ ...chrome, campaignId: '305122' }], undefined, undefined, undefined, undefined, [], undefined, [], yields)[0]).toMatchObject({ role: 'top' });
     expect(planLadderBids([{ ...chrome, query: 'sochiq yuz va hammom uchun' }], undefined, undefined, undefined, undefined, [], undefined, [], yields)[0]).toMatchObject({ role: 'top' });
+  });
+
+  it('новый плед 350238 после поставки 16.12: режим до Нового года, запросы с топ-10 органики — без рекламы', () => {
+    expect(activeFocus('2026-12-31').some((row) => row.campaignId === '350238')).toBe(true);
+    expect(activeFocus('2027-01-01').some((row) => row.campaignId === '350238')).toBe(false);
+    const yields = (day: string) => activeYield(day).filter((row) => row.campaignId === '350238');
+    expect(yields('2026-12-15')).toHaveLength(0);
+    expect(yields('2026-12-16').some((row) => row.query.test('плед на диван'))).toBe(true);
+    expect(yields('2026-12-16').some((row) => row.query.test('плед'))).toBe(false); // «плед» — 12-я, реклама нужна
+    expect(yields('2026-12-24')).toHaveLength(0);
   });
 
   it('новый плед 3624242: до 45 000 и ДРР 12 % с 05.12, неделю без стопа по ДРР; второй цвет — только если сам продаёт', () => {
