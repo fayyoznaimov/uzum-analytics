@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AdBotAction, AdBotStats, normalizeQuery } from '../../common/ad-bot';
 import { activeCapTests, activeFocus, activeYield, AD_LADDER_DEFAULTS, AdLadderConfig, campaignLabel, colourStockBlock, colourTitle, formatLadderDetails, formatLadderReport, launchCampaigns, LadderCampaignSummary, LadderDecision, LadderKeyword, ladderCampaigns, ladderEnabled, ladderKey, planLadderBids } from '../../common/ad-ladder';
+import { AD_LADDER_CAP_TESTS, AD_LADDER_FOCUS, AD_LADDER_HOLD_TOP, AD_LADDER_LAUNCH_UNTIL, AD_LADDER_NARROW, AD_LADDER_ORGANIC, AD_LADDER_YIELD } from '../../common/ad-ladder-plan';
 import { shiftDay, tashkentDay } from '../../common/auto-pricing';
 import { emptyStreak, failureText, markNotified, recordFailure, recordSuccess, recoveryText } from '../../common/failure-alert';
 import { PrismaService } from '../../common/prisma.service';
@@ -111,7 +112,7 @@ export class AdLadderService {
       const info: string[] = [];
       for (const id of ids) if (!campaigns.some((row) => row.id === id)) notes.push(`кампания ${campaignLabel(id)} не активна — пропущена`);
       const cfg = this.config();
-      const yields = activeYield(today).filter((row) => ids.has(row.campaignId));
+      const yields = activeYield(today, [...AD_LADDER_YIELD, ...AD_LADDER_ORGANIC]).filter((row) => ids.has(row.campaignId));
       const loaded: Array<{ campaignId: string; keyword: Awaited<ReturnType<AdBotService['loadKeywords']>>[number] }> = [];
       for (const campaign of campaigns) for (const keyword of await this.adBot.loadKeywords(campaign)) loaded.push({ campaignId: campaign.id, keyword });
       // Остатки цветов по размерам: цвет без размера запроса в наличии в топ-10 не держим (common/ad-ladder.ts → colourStockBlock).
@@ -166,16 +167,16 @@ export class AdLadderService {
         };
       });
       const recent = await this.recentKeys([...ids], cfg.cooldownHours);
-      const launch = launchCampaigns(today);
+      const launch = launchCampaigns(today, AD_LADDER_LAUNCH_UNTIL);
       for (const id of launch) if (ids.has(id)) info.push(`кампания ${campaignLabel(id)}: льгота запуска — ДРР не проверяется`);
-      const tests = activeCapTests(today).filter((row) => ids.has(row.campaignId));
+      const tests = activeCapTests(today, AD_LADDER_CAP_TESTS).filter((row) => ids.has(row.campaignId));
       for (const test of tests) info.push(`тест потолка: ${campaignLabel(test.campaignId)}, ${titles.get(test.skuGroupId) ?? test.skuGroupId} «${test.query}» — топ-10 до ${test.cap.toLocaleString('ru-RU')} до ${test.until}, стоп при ДРР > ${test.maxDrr} %`);
-      const focus = activeFocus(today).filter((row) => ids.has(row.campaignId));
+      const focus = activeFocus(today, AD_LADDER_FOCUS).filter((row) => ids.has(row.campaignId));
       for (const row of focus) info.push(`акцент до ${row.until}: ${row.note} — потолок ДРР ${row.maxDrr} %`);
       const organicYields = yields.filter((row) => row.to.startsWith('органике'));
       for (const row of yields) if (!organicYields.includes(row)) info.push(`уступка до ${row.until}: ${row.note} — ставка на минимум`);
       if (organicYields.length) info.push(`органика: ${organicYields.length} пар «карточка + запрос» в топ-10 без рекламы — их реклама на минимуме до ${organicYields[0].until}`);
-      const decisions = planLadderBids(keywords, cfg, recent.keys, launch, undefined, tests, undefined, focus, yields);
+      const decisions = planLadderBids(keywords, cfg, recent.keys, launch, AD_LADDER_HOLD_TOP, tests, AD_LADDER_NARROW, focus, yields);
       const actions = decisions.map((row) => row.action).filter((row): row is AdBotAction => Boolean(row));
       let failed = 0;
       if (options.apply && actions.length) {

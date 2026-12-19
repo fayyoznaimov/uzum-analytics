@@ -1,6 +1,52 @@
 import { describe, expect, it } from 'vitest';
-import { activeCapTests, activeFocus, activeYield, AD_LADDER_FOCUS, AD_LADDER_ORGANIC, colourStockBlock, focusDrr, focusFor, colourTitle, formatCampaignSummary, formatLadderDetails, formatLadderReport, launchCampaigns, ladderCampaigns, ladderDrrVerdict, ladderKey, ladderQueryClass, LadderKeyword, narrowClass, planLadderBids, skuSizeKind, sumLadderStats } from '../ad-ladder';
+import { activeCapTests, activeFocus, activeYield, colourStockBlock, focusDrr, focusFor, colourTitle, formatCampaignSummary, formatLadderDetails, formatLadderReport, launchCampaigns, LadderCapTest, ladderDrrVerdict, LadderFocus, ladderKey, LadderNarrow, ladderQueryClass, LadderKeyword, LadderYield, narrowClass, planLadderBids as planBids, skuSizeKind, sumLadderStats } from '../ad-ladder';
 import { BidLadderStep } from '../auto-bidder';
+
+/**
+ * Пример плана для проверок правил — свои данные, а не сегодняшний план (common/ad-ladder-plan.ts), поэтому новое решение
+ * по рекламе эти проверки не ломает. Строки взяты из прошлых решений владельца (с теми датами), чтобы примеры были
+ * жизненными; узкие ключи — только фразы, которые встречаются в проверках. Сам план проверяет ad-ladder-plan.spec.ts.
+ */
+const BIG = /(саун|бан[яи]|бассейн|sauna|basseyn|banya|katta|100 ?[xх]? ?150|больш)/;
+const EX = {
+  narrow: {
+    '286528': { cap: 30_000, maxDrr: 9, queries: ['полотенце банное мужское', 'полотенце для лица', 'полотенце для рук', 'полотенце банное для тела'] },
+    '305122': { cap: 30_000, maxDrr: 10, queries: ['полотенце для рук', 'набор полотенец'] },
+    '305324': { cap: 30_000, maxDrr: 13, queries: ['полотенце для бассейна'] },
+    '305326': { cap: 30_000, maxDrr: 9, queries: ['плед маленький'] },
+    '332097': { cap: 45_000, maxDrr: 9, queries: ['sauna sochiq', 'полотенце 100х150', 'sochiq 100x150', 'katta hammom sochiq', 'basseyn sochiq', 'полотенце для бассейна', 'полотенце для бани', 'полотенце для сауны', 'большое полотенце', 'полотенце банное большое'] },
+    '337334': { cap: 60_000, maxDrr: 12, queries: ['детское полотенце', 'sochiqlar yuz uchun', 'ona bola sochiqlar'] },
+    '357288': { cap: 70_000, maxDrr: 15, queries: ['банный халат', 'халат мужской', 'bani xalat', 'халат в подарок'] },
+    '357289': { cap: 70_000, maxDrr: 15, queries: ['полотенце для кухни'] },
+  } as Record<string, LadderNarrow>,
+  capTests: [
+    { campaignId: '305324', skuGroupId: '5326345', query: 'полотенце банное', cap: 60_000, maxDrr: 15, until: '2026-12-31' },
+    { campaignId: '305122', skuGroupId: '5374108', query: 'полотенце для лица', cap: 40_000, maxDrr: 15, from: '2026-12-19', until: '2026-12-31' },
+    { campaignId: '305122', skuGroupId: '5374108', query: 'sochiq', cap: 30_000, maxDrr: 12, from: '2026-12-19', until: '2026-12-31' },
+    { campaignId: '286528', skuGroupId: '5856539', query: 'yangi yil sochiqlari', cap: 30_000, maxDrr: 15, from: '2026-12-19', until: '2026-12-31' },
+  ] as LadderCapTest[],
+  focus: [
+    { campaignId: '337334', maxDrr: 20, cap: 45_000, until: '2026-12-03', note: 'Сердечки: топ-10, ставка до 45 000' },
+    { campaignId: '337334', broadOnly: true, reach: 80, cap: 70_000, maxDrr: 20, until: '2026-11-15', note: 'Сердечки, тест: широкие фразы на 80 % охвата' },
+    { campaignId: '332097', maxDrr: 15, until: '2026-12-31', note: 'сауна 100×150' },
+    { campaignId: '305122', query: BIG, maxDrr: 15, until: '2026-12-03', note: 'J471 100×150' },
+    { campaignId: '305324', query: BIG, maxDrr: 15, until: '2026-12-03', note: 'J403 100×150' },
+    { campaignId: '350238', maxDrr: 20, cap: 70_000, colors: 2, until: '2026-12-31', note: 'Новый плед: два цвета' },
+    { campaignId: '357288', query: /^(банный халат|халат банный|халат махровый|махровый халат|hammom xalatlari)$/, maxDrr: 15, cap: 70_000, colors: 2, hold: true, until: '2026-12-31', note: 'Халат: общие фразы — белому и тёмно-синему' },
+  ] as LadderFocus[],
+  /** Две уступки сауне и четыре пары органики (HAVANA 14.12, новый плед 16.12). */
+  yields: [
+    { campaignId: '305122', query: BIG, from: '2026-12-04', until: '2026-12-31', to: 'сауне', note: 'J471: фразы про 100×150 отданы сауне' },
+    { campaignId: '305324', query: BIG, from: '2026-12-04', until: '2026-12-31', to: 'сауне', note: 'J403: фразы про 100×150 отданы сауне' },
+    { campaignId: '286528', query: /^sochiq yuz va hammom$/, from: '2026-12-14', until: '2026-12-21', to: 'органике (карточка 7-я без рекламы, 14.12)', note: 'в органике 7-я: «sochiq yuz va hammom»' },
+    { campaignId: '350238', query: /^плед на диван$/, from: '2026-12-16', until: '2026-12-23', to: 'органике (карточка 2-я без рекламы, 16.12)', note: 'в органике 2-я: «плед на диван»' },
+    { campaignId: '350238', query: /^плед на кровать$/, from: '2026-12-16', until: '2026-12-23', to: 'органике (карточка 4-я без рекламы, 16.12)', note: 'в органике 4-я: «плед на кровать»' },
+    { campaignId: '350238', query: /^плед для дивана$/, from: '2026-12-16', until: '2026-12-23', to: 'органике (карточка 7-я без рекламы, 16.12)', note: 'в органике 7-я: «плед для дивана»' },
+  ] as LadderYield[],
+  launch: { '337334': '2026-11-15', '350238': '2026-11-30', '357288': '2026-12-30', '357289': '2026-12-30' } as Record<string, string>,
+};
+/** В проверках узкие ключи по умолчанию — из примера (в сервисе план передаётся явно). */
+const planLadderBids: typeof planBids = (keywords, cfg, recent, launch, hold, tests, narrow = EX.narrow, focus, yields) => planBids(keywords, cfg, recent, launch, hold, tests, narrow, focus, yields);
 
 /** Лестница кабинета: позиции 4…51 ↔ 100…20 % показов, цена топ-10 (позиция 9) = top10. */
 const ladder = (top10: number): BidLadderStep[] => [
@@ -151,13 +197,14 @@ describe('лестница ставок', () => {
     expect(planLadderBids([blue], undefined, new Set(), new Set(), {}, [test])[0]).toMatchObject({ role: 'top', action: { kind: 'RAISE', newCpm: 31_000 } });
     const costly = { ...blue, cpm: 31_000, stats7: { impressions: 2000, clicks: 60, sold: 4, revenue: 380_000, spend: 34_000, position: null } }; // ДРР 8,9 %
     expect(planLadderBids([costly], undefined, new Set(), new Set(), {}, [test])[0]).toMatchObject({ role: 'other', blocked: 'ДРР 8.9 % > 8 %', action: { kind: 'LOWER', newCpm: 29_500 } });
-    expect(activeCapTests('2026-11-03').filter((row) => row.campaignId === '305122').map((row) => row.query)).toEqual(['sochiq', 'sochiqlar', 'полотенце банное']);
-    // 04.11: голубой j471 на «полотенце банное» до 65 000 неделю — топ-10 голубого дороже потолка банных 60 000
-    expect(activeCapTests('2026-11-04').filter((row) => row.campaignId === '305122')).toEqual([{ campaignId: '305122', skuGroupId: '5374111', query: 'полотенце банное', cap: 65_000, maxDrr: 8, until: '2026-11-11' }]);
+    // Срок теста — from…until включительно. 04.11: голубой j471 на «полотенце банное» до 65 000 неделю — топ-10 голубого дороже потолка банных 60 000
+    const tests = [test, { campaignId: '305122', skuGroupId: '5374111', query: 'полотенце банное', cap: 65_000, maxDrr: 8, from: '2026-11-04', until: '2026-11-11' }];
+    expect(activeCapTests('2026-11-03', tests).map((row) => row.query)).toEqual(['sochiq']);
+    expect(activeCapTests('2026-11-04', tests)).toEqual([tests[1]]);
     const sky = { ...kw('5374111', 'полотенце банное', 9_500, 61_000), campaignId: '305122' };
     expect(planLadderBids([sky])[0]).toMatchObject({ role: 'other', action: null });
-    expect(planLadderBids([sky], undefined, new Set(), new Set(), {}, activeCapTests('2026-11-04'))[0]).toMatchObject({ role: 'top', action: { kind: 'RAISE', newCpm: 63_000 } });
-    expect(activeCapTests('2026-11-12').filter((row) => row.campaignId === '305122')).toEqual([]);
+    expect(planLadderBids([sky], undefined, new Set(), new Set(), {}, activeCapTests('2026-11-04', tests))[0]).toMatchObject({ role: 'top', action: { kind: 'RAISE', newCpm: 63_000 } });
+    expect(activeCapTests('2026-11-12', tests)).toEqual([]);
   });
 
   it('тест потолка 09.12.2026: белый J403 в топ-10 банных фраз до 31.12, ДРР запроса его не снимает, свой ДРР > 15 % — снимает', () => {
@@ -165,7 +212,7 @@ describe('лестница ставок', () => {
     const j = (group: string, cpm: number, top10: number, st: ReturnType<typeof stats>) => ({ ...kw(group, 'полотенце банное', cpm, top10), campaignId: '305324', stats7: st });
     const white = j('5326345', 9_500, 54_000, stats(0, 0, 8_000));
     const grey = j('5326346', 30_000, 50_000, stats(1, 139_000, 30_000)); // ДРР запроса 38 000 / 139 000 = 27 % > 6 %
-    const tests = activeCapTests('2026-12-09').filter((row) => row.campaignId === '305324');
+    const tests = activeCapTests('2026-12-09', EX.capTests).filter((row) => row.campaignId === '305324');
     expect(tests.map((row) => row.query)).toContain('полотенце банное');
     expect(planLadderBids([white, grey]).find((row) => row.keyword.skuGroupId === '5326345')).toMatchObject({ role: 'other' });
     const plan = planLadderBids([white, grey], undefined, new Set(), new Set(), {}, tests);
@@ -173,7 +220,7 @@ describe('лестница ставок', () => {
     // свой ДРР белого 36 000 / 119 000 = 30 % > 15 % — ниже топ-10
     const costly = j('5326345', 56_000, 54_000, stats(1, 119_000, 36_000));
     expect(planLadderBids([costly, grey], undefined, new Set(), new Set(), {}, tests).find((row) => row.keyword.skuGroupId === '5326345')).toMatchObject({ role: 'other', blocked: 'ДРР 30.3 % > 15 %' });
-    expect(activeCapTests('2027-01-01').filter((row) => row.campaignId === '305324')).toEqual([]);
+    expect(activeCapTests('2027-01-01', EX.capTests).filter((row) => row.campaignId === '305324')).toEqual([]);
   });
 
   it('кампания «держим в топ-10»: оба цвета в топе по любой фразе до общего потолка ставки', () => {
@@ -191,19 +238,15 @@ describe('лестница ставок', () => {
     expect(planLadderBids([fresh])[0]).toMatchObject({ role: 'other' });
     expect([...launchCampaigns('2026-10-20', { '337334': '2026-11-01' })]).toEqual(['337334']);
     expect([...launchCampaigns('2026-11-02', { '337334': '2026-11-01' })]).toEqual([]);
-    // 04.11.2026 («лишь бы не просрать деньги»): льгота и тесты потолков Сердечек сняты — ДРР 53 % за 7 дней.
-    expect([...launchCampaigns('2026-11-16')]).toEqual(['350238', '357288', '357289']); // только новый плед; льгота 04.11 снята; 13–15.11 — тест Сердечек (см. ниже)
-    expect(activeCapTests('2026-11-10').filter((row) => row.campaignId === '337334')).toEqual([]);
   });
 
   it('узкие ключи товара: один цвет в топ-10 до потолка карточки, свой ДРР, стоп после 25 000 без продаж', () => {
-    expect(narrowClass('332097', 'Полотенце  100х150')).toMatchObject({ name: 'узкие ключи товара', cap: 45_000, colors: 1, maxDrr: 9, noSaleSpend: 25_000 });
-    expect(narrowClass('286528', 'sochiq')).toBeNull();
-    expect(narrowClass('286528', 'полотенце 100х150')).toBeNull(); // узкие ключи — свои у каждой кампании
-    expect(narrowClass('337334', 'ona bola sochiqlar')).toMatchObject({ cap: 60_000, maxDrr: 12 });
-    expect(narrowClass('337334', "qo'l sochiq")).toBeNull(); // 24.11.2026: остановлена — показы без корзин
-    expect(ladderCampaigns()).toContain('305326'); // плед в лестнице
-    expect(narrowClass('305326', 'плед маленький')).toMatchObject({ cap: 30_000, maxDrr: 9 }); // 24.11.2026: из запросов покупателей YD
+    expect(narrowClass('332097', 'Полотенце  100х150', EX.narrow)).toMatchObject({ name: 'узкие ключи товара', cap: 45_000, colors: 1, maxDrr: 9, noSaleSpend: 25_000 });
+    expect(narrowClass('286528', 'sochiq', EX.narrow)).toBeNull();
+    expect(narrowClass('286528', 'полотенце 100х150', EX.narrow)).toBeNull(); // узкие ключи — свои у каждой кампании
+    expect(narrowClass('337334', 'ona bola sochiqlar', EX.narrow)).toMatchObject({ cap: 60_000, maxDrr: 12 });
+    expect(narrowClass('337334', "qo'l sochiq", EX.narrow)).toBeNull(); // 24.11.2026: остановлена — показы без корзин
+    expect(narrowClass('305326', 'плед маленький', EX.narrow)).toMatchObject({ cap: 30_000, maxDrr: 9 }); // 24.11.2026: из запросов покупателей YD
     const sauna = (g: string, query: string, cpm: number, top10: number | null) => ({ ...kw(g, query, cpm, top10), campaignId: '332097' });
     // Топ-10 «полотенце 100х150» 17 893 (лестница 04.11): один цвет поднимаем, второй не трогаем (в классе «наборы, сауна» было бы два).
     const plan = planLadderBids([sauna('a', 'полотенце 100х150', 9_500, 17_893), sauna('b', 'полотенце 100х150', 9_500, 19_000)]);
@@ -265,20 +308,20 @@ describe('лестница ставок', () => {
   });
 
   it('акцент: Сердечки, сауна и 100×150 у J471/J403 — потолок ДРР 15 % до 03.12, остальное по-старому', () => {
-    const focus = activeFocus('2026-11-16'); // после теста Сердечек 13–15.11
+    const focus = activeFocus('2026-11-16', EX.focus); // после теста Сердечек 13–15.11
     expect(focus).toHaveLength(6); // + халат 19.12 (до 31.12)
-    expect(activeFocus('2026-11-13')).toHaveLength(7);
-    expect(activeFocus('2026-12-04')).toHaveLength(3); // новый плед, сауна и общие фразы халата — до 31.12
-    expect(activeFocus('2026-12-22')).toHaveLength(3);
-    expect(activeFocus('2027-01-01')).toHaveLength(0);
-    expect(focusDrr('337334', 'полотенце для лица', focus)).toBe(20); // Сердечки с 12.11.2026 — 20 %, ставка до 45 000; с 24.11 топ-10 вместо топ-5
-    expect(focusFor('337334', 'полотенце для лица', focus)).toEqual({ maxDrr: 20, position: null, cap: 45_000, reach: null, colors: null });
-    expect(focusFor('332097', 'большое полотенце', focus)).toEqual({ maxDrr: 15, position: null, cap: null, reach: null, colors: null });
-    expect(focusDrr('332097', 'большое полотенце', focus)).toBe(15);
-    expect(focusDrr('305122', 'полотенце для сауны', focus)).toBe(15);
-    expect(focusDrr('305122', 'полотенце банное', focus)).toBeNull();
-    expect(focusDrr('286528', 'полотенце для сауны', focus)).toBeNull(); // у HAVANA нет 100×150
-    expect(AD_LADDER_FOCUS.filter((row) => row.until === '2026-12-03')).toHaveLength(3);
+    expect(activeFocus('2026-11-13', EX.focus)).toHaveLength(7);
+    expect(activeFocus('2026-12-04', EX.focus)).toHaveLength(3); // новый плед, сауна и общие фразы халата — до 31.12
+    expect(activeFocus('2026-12-22', EX.focus)).toHaveLength(3);
+    expect(activeFocus('2027-01-01', EX.focus)).toHaveLength(0);
+    expect(focusDrr('337334', 'полотенце для лица', focus, EX.narrow)).toBe(20); // Сердечки с 12.11.2026 — 20 %, ставка до 45 000; с 24.11 топ-10 вместо топ-5
+    expect(focusFor('337334', 'полотенце для лица', focus, EX.narrow)).toEqual({ maxDrr: 20, position: null, cap: 45_000, reach: null, colors: null });
+    expect(focusFor('332097', 'большое полотенце', focus, EX.narrow)).toEqual({ maxDrr: 15, position: null, cap: null, reach: null, colors: null });
+    expect(focusDrr('332097', 'большое полотенце', focus, EX.narrow)).toBe(15);
+    expect(focusDrr('305122', 'полотенце для сауны', focus, EX.narrow)).toBe(15);
+    expect(focusDrr('305122', 'полотенце банное', focus, EX.narrow)).toBeNull();
+    expect(focusDrr('286528', 'полотенце для сауны', focus, EX.narrow)).toBeNull(); // у HAVANA нет 100×150
+    expect(EX.focus.filter((row) => row.until === '2026-12-03')).toHaveLength(3);
     // Сердечки, узкая фраза: свой потолок 12 %, ДРР 13,3 % — без акцента не в топе, с акцентом в топе.
     const hearts = { ...kw('pink', 'детское полотенце', 9_500, 12_000), campaignId: '337334', stats7: { impressions: 2_000, clicks: 40, sold: 3, revenue: 300_000, spend: 40_000, position: null } };
     expect(planLadderBids([hearts])[0]).toMatchObject({ role: 'other', blocked: 'ДРР 13.3 % > 12 %' });
@@ -301,10 +344,10 @@ describe('лестница ставок', () => {
   });
 
   it('уступка: с 04.12 до 31.12 фразы про 100×150 у J471 и J403 — на минимуме, место отдано сауне', () => {
-    expect(activeYield('2026-12-03')).toEqual([]);
-    expect(activeYield('2026-12-04').map((row) => row.campaignId)).toEqual(['305122', '305324']);
-    expect(activeYield('2027-01-01')).toEqual([]);
-    const yields = activeYield('2026-12-04');
+    expect(activeYield('2026-12-03', EX.yields)).toEqual([]);
+    expect(activeYield('2026-12-04', EX.yields).map((row) => row.campaignId)).toEqual(['305122', '305324']);
+    expect(activeYield('2027-01-01', EX.yields)).toEqual([]);
+    const yields = activeYield('2026-12-04', EX.yields);
     const j471 = { ...kw('grey', 'полотенце 100х150', 30_000, 25_000), campaignId: '305122' };
     // Без уступки — обычный топ-10; с уступкой — минимум даже в паузе после правки.
     expect(planLadderBids([j471])[0]).toMatchObject({ role: 'top' });
@@ -316,13 +359,13 @@ describe('лестница ставок', () => {
     const j403bath = { ...kw('white', 'полотенце банное', 20_000, 25_000), campaignId: '305324' };
     expect(planLadderBids([j403bath], undefined, undefined, undefined, undefined, [], undefined, [], yields)[0]).toMatchObject({ role: 'top' });
     const sauna = { ...kw('a', 'полотенце 100х150', 9_500, 20_000), campaignId: '332097' };
-    expect(planLadderBids([sauna], undefined, undefined, undefined, undefined, [], undefined, activeFocus('2026-12-04'), yields)[0]).toMatchObject({ role: 'top', action: { kind: 'RAISE', newCpm: 21_000 } });
+    expect(planLadderBids([sauna], undefined, undefined, undefined, undefined, [], undefined, activeFocus('2026-12-04', EX.focus), yields)[0]).toMatchObject({ role: 'top', action: { kind: 'RAISE', newCpm: 21_000 } });
   });
 
   it('органика: карточка в топ-10 без рекламы — её цвета по этому запросу на минимум (снимок 14.12, неделя)', () => {
-    expect(activeYield('2026-12-16').length).toBe(2 + AD_LADDER_ORGANIC.length); // с 16.12 — и три запроса нового пледа
-    expect(activeYield('2026-12-24').map((row) => row.campaignId)).toEqual(['305122', '305324']);
-    const yields = activeYield('2026-12-14');
+    expect(activeYield('2026-12-16', EX.yields)).toHaveLength(EX.yields.length); // две уступки и органика: с 16.12 — и три запроса нового пледа
+    expect(activeYield('2026-12-24', EX.yields).map((row) => row.campaignId)).toEqual(['305122', '305324']);
+    const yields = activeYield('2026-12-14', EX.yields);
     // HAVANA «sochiq yuz va hammom»: 7-я органикой, рекламой крутились ещё 4 цвета.
     const chrome = { ...kw('5856537', 'Sochiq yuz va  hammom', 22_000, 18_000), campaignId: '286528' };
     const milk = { ...kw('5856538', 'sochiq yuz va hammom', 19_000, 18_500), campaignId: '286528' };
@@ -344,11 +387,10 @@ describe('лестница ставок', () => {
   });
 
   it('новинки 16.12.2026: халат и кухонное — топ-10 до 70 000, льгота по ДРР до 30.12', () => {
-    expect(ladderCampaigns()).toEqual(expect.arrayContaining(['357288', '357289']));
-    expect(launchCampaigns('2026-12-30').has('357288')).toBe(true);
-    expect(launchCampaigns('2026-12-31').has('357288')).toBe(false);
-    expect(launchCampaigns('2026-12-30').has('357289')).toBe(true);
-    expect(launchCampaigns('2026-12-31').has('357289')).toBe(false);
+    expect(launchCampaigns('2026-12-30', EX.launch).has('357288')).toBe(true);
+    expect(launchCampaigns('2026-12-31', EX.launch).has('357288')).toBe(false);
+    expect(launchCampaigns('2026-12-30', EX.launch).has('357289')).toBe(true);
+    expect(launchCampaigns('2026-12-31', EX.launch).has('357289')).toBe(false);
     const robe = (top10: number) => ({ ...kw('6924490', 'банный халат', 25_000, top10), campaignId: '357288' });
     expect(planLadderBids([robe(40_000)])[0]).toMatchObject({ role: 'top' });
     expect(planLadderBids([robe(57_000)])[0]).toMatchObject({ role: 'top', action: { newCpm: 59_000 } });
@@ -361,24 +403,23 @@ describe('лестница ставок', () => {
   });
 
   it('халат 19.12: общие фразы держат в топ-10 и белый, и тёмно-синий до 31.12; остальные фразы — один цвет', () => {
-    const focus = activeFocus('2026-12-19');
+    const focus = activeFocus('2026-12-19', EX.focus);
     const robe = (g: string, query: string, top10: number) => ({ ...kw(g, query, 20_000, top10), campaignId: '357288' });
-    const general = planLadderBids([robe('6924486', 'банный халат', 40_000), robe('6924490', 'банный халат', 42_000)], undefined, undefined, launchCampaigns('2026-12-19'), undefined, [], undefined, focus);
+    const general = planLadderBids([robe('6924486', 'банный халат', 40_000), robe('6924490', 'банный халат', 42_000)], undefined, undefined, launchCampaigns('2026-12-19', EX.launch), undefined, [], undefined, focus);
     expect(general.map((row) => row.role)).toEqual(['top', 'top']);
     // Без акцента второй цвет не продаёт — ниже топа (правило 05.12).
-    expect(planLadderBids([robe('6924486', 'банный халат', 40_000), robe('6924490', 'банный халат', 42_000)], undefined, undefined, launchCampaigns('2026-12-19')).map((row) => row.role)).toEqual(['top', 'other']);
+    expect(planLadderBids([robe('6924486', 'банный халат', 40_000), robe('6924490', 'банный халат', 42_000)], undefined, undefined, launchCampaigns('2026-12-19', EX.launch)).map((row) => row.role)).toEqual(['top', 'other']);
     // Мужская фраза не в списке — по-прежнему один цвет.
-    expect(planLadderBids([robe('6924490', 'халат мужской', 40_000), robe('6960083', 'халат мужской', 42_000)], undefined, undefined, launchCampaigns('2026-12-19'), undefined, [], undefined, focus).map((row) => row.role)).toEqual(['top', 'other']);
-    expect(activeFocus('2027-01-01').some((row) => row.campaignId === '357288')).toBe(false);
+    expect(planLadderBids([robe('6924490', 'халат мужской', 40_000), robe('6960083', 'халат мужской', 42_000)], undefined, undefined, launchCampaigns('2026-12-19', EX.launch), undefined, [], undefined, focus).map((row) => row.role)).toEqual(['top', 'other']);
+    expect(activeFocus('2027-01-01', EX.focus).some((row) => row.campaignId === '357288')).toBe(false);
   });
 
   it('19.12.2026 без поставок до Нового года: серое лицевое J471 и новогодние запросы комплектов HAVANA держим в топ-10 до 31.12', () => {
-    const tests = activeCapTests('2026-12-20');
-    expect(tests.filter((row) => row.campaignId === '305122' && row.skuGroupId === '5374108').map((row) => row.query)).toEqual(['полотенце для лица', 'лицевое полотенце', 'sochiq yuz', 'yuz sochiq', 'полотенце', 'полотенца', 'sochiq', 'sochiqlar']);
+    const tests = activeCapTests('2026-12-20', EX.capTests);
+    expect(tests.filter((row) => row.campaignId === '305122' && row.skuGroupId === '5374108').map((row) => row.query)).toEqual(['полотенце для лица', 'sochiq']);
     expect(tests.some((row) => row.skuGroupId === '5856539' && row.query === 'yangi yil sochiqlari')).toBe(true);
-    expect(activeCapTests('2027-01-01').some((row) => row.skuGroupId === '5374108' || row.skuGroupId === '5856539')).toBe(false);
-    expect(activeCapTests('2026-12-18').some((row) => row.skuGroupId === '5374108' || row.skuGroupId === '5856539')).toBe(false);
-    expect(tests.filter((row) => row.campaignId === '337334').map((row) => row.query)).toEqual(['салфетка махровая', 'полотенце для рук', "qo'l sochiq", 'qol sochiq', 'махровые полотенца для рук']);
+    expect(activeCapTests('2027-01-01', EX.capTests).some((row) => row.skuGroupId === '5374108' || row.skuGroupId === '5856539')).toBe(false);
+    expect(activeCapTests('2026-12-18', EX.capTests).some((row) => row.skuGroupId === '5374108' || row.skuGroupId === '5856539')).toBe(false);
     // Серый — второй цвет на фразе, но тест держит его в топ-10, пока его собственный ДРР ≤ 15 %.
     const face = (g: string) => ({ ...kw(g, 'полотенце для лица', 20_000, 30_000), campaignId: '305122' });
     expect(planLadderBids([face('5374111'), face('5374108')], undefined, undefined, undefined, undefined, tests).map((row) => [row.keyword.skuGroupId, row.role])).toEqual([['5374111', 'top'], ['5374108', 'top']]);
@@ -388,9 +429,9 @@ describe('лестница ставок', () => {
   });
 
   it('новый плед 350238 после поставки 16.12: режим до Нового года, запросы с топ-10 органики — без рекламы', () => {
-    expect(activeFocus('2026-12-31').some((row) => row.campaignId === '350238')).toBe(true);
-    expect(activeFocus('2027-01-01').some((row) => row.campaignId === '350238')).toBe(false);
-    const yields = (day: string) => activeYield(day).filter((row) => row.campaignId === '350238');
+    expect(activeFocus('2026-12-31', EX.focus).some((row) => row.campaignId === '350238')).toBe(true);
+    expect(activeFocus('2027-01-01', EX.focus).some((row) => row.campaignId === '350238')).toBe(false);
+    const yields = (day: string) => activeYield(day, EX.yields).filter((row) => row.campaignId === '350238');
     expect(yields('2026-12-15')).toHaveLength(0);
     expect(yields('2026-12-16').some((row) => row.query.test('плед на диван'))).toBe(true);
     expect(yields('2026-12-16').some((row) => row.query.test('плед'))).toBe(false); // «плед» — 12-я, реклама нужна
@@ -398,15 +439,14 @@ describe('лестница ставок', () => {
   });
 
   it('новый плед 3624242: до 70 000 и ДРР 20 % с 16.12, неделю без стопа по ДРР; второй цвет — только если сам продаёт', () => {
-    expect(ladderCampaigns()).toContain('350238');
-    expect(launchCampaigns('2026-11-30').has('350238')).toBe(true);
-    expect(launchCampaigns('2026-12-01').has('350238')).toBe(false);
-    const focus = activeFocus('2026-11-23');
-    expect(focusFor('350238', 'плед', focus)).toEqual({ maxDrr: 20, position: null, cap: 70_000, reach: null, colors: 2 });
+    expect(launchCampaigns('2026-11-30', EX.launch).has('350238')).toBe(true);
+    expect(launchCampaigns('2026-12-01', EX.launch).has('350238')).toBe(false);
+    const focus = activeFocus('2026-11-23', EX.focus);
+    expect(focusFor('350238', 'плед', focus, EX.narrow)).toEqual({ maxDrr: 20, position: null, cap: 70_000, reach: null, colors: 2 });
     const plaid = (g: string, cpm: number, top10: number) => ({ ...kw(g, 'плед', cpm, top10), campaignId: '350238' });
     // «плед» — класс «остальные» (20 000, один цвет): без акцента оба ниже топа, с акцентом первый в топ-10 (40 000 + 3 % → 41 500).
     expect(planLadderBids([plaid('green', 30_000, 40_000), plaid('pink', 30_000, 40_000)]).map((row) => row.role)).toEqual(['other', 'other']);
-    const plan = planLadderBids([plaid('green', 30_000, 40_000), plaid('pink', 30_000, 40_000)], undefined, undefined, launchCampaigns('2026-11-23'), undefined, [], undefined, focus);
+    const plan = planLadderBids([plaid('green', 30_000, 40_000), plaid('pink', 30_000, 40_000)], undefined, undefined, launchCampaigns('2026-11-23', EX.launch), undefined, [], undefined, focus);
     expect(plan.map((row) => [row.role, row.action?.newCpm ?? null])).toEqual([['top', 41_500], ['other', null]]);
     // 23.11–04.12 второй цвет пледа потратил 292 тыс. на 2 продажи. Продающий цвет идёт первым, непродающий — ниже топа.
     const sells = { impressions: 900, clicks: 20, sold: 2, revenue: 300_000, spend: 20_000, position: null };
@@ -420,9 +460,9 @@ describe('лестница ставок', () => {
   });
 
   it('тест Сердечек 13–15.11: широкие фразы за 80 % охвата до 70 000, узкие — по акценту, ДРР не стопит', () => {
-    const test = activeFocus('2026-11-13');
-    expect(focusFor('337334', 'полотенце для лица', test)).toEqual({ maxDrr: 20, position: null, cap: 70_000, reach: 80, colors: null });
-    expect(focusFor('337334', 'детское полотенце', test)).toEqual({ maxDrr: 20, position: null, cap: 45_000, reach: null, colors: null }); // узкая фраза
+    const test = activeFocus('2026-11-13', EX.focus);
+    expect(focusFor('337334', 'полотенце для лица', test, EX.narrow)).toEqual({ maxDrr: 20, position: null, cap: 70_000, reach: 80, colors: null });
+    expect(focusFor('337334', 'детское полотенце', test, EX.narrow)).toEqual({ maxDrr: 20, position: null, cap: 45_000, reach: null, colors: null }); // узкая фраза
     // ступени: 100 % 34 500, 90 % 33 000, 80 % 31 500, 70 % 30 000 → за 80 % = 31 500 + 3 % → 32 500
     const face = { ...kw('mint', 'полотенце для лица', 9_500, 30_000), campaignId: '337334' };
     const d = planLadderBids([face], undefined, undefined, undefined, undefined, [], undefined, test)[0];
@@ -431,10 +471,10 @@ describe('лестница ставок', () => {
     // 80 % стоит 52 500 — выше потолка класса «лицевые» 40 000, но в пределах теста 70 000
     const pricey = { ...kw('mint', 'полотенце для лица', 9_500, 50_000), campaignId: '337334' };
     expect(planLadderBids([pricey], undefined, undefined, undefined, undefined, [], undefined, test)[0]).toMatchObject({ role: 'top', action: { newCpm: 54_500 } });
-    expect(planLadderBids([pricey], undefined, undefined, undefined, undefined, [], undefined, activeFocus('2026-11-16'))[0]).toMatchObject({ role: 'other', action: null });
+    expect(planLadderBids([pricey], undefined, undefined, undefined, undefined, [], undefined, activeFocus('2026-11-16', EX.focus))[0]).toMatchObject({ role: 'other', action: null });
     // на время теста ДРР Сердечек не проверяется
-    expect(launchCampaigns('2026-11-15').has('337334')).toBe(true);
-    expect(launchCampaigns('2026-11-16').has('337334')).toBe(false);
+    expect(launchCampaigns('2026-11-15', EX.launch).has('337334')).toBe(true);
+    expect(launchCampaigns('2026-11-16', EX.launch).has('337334')).toBe(false);
   });
 
   it('ставка не выше потолка 70 000 и не ниже минимума', () => {

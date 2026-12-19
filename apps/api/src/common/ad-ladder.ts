@@ -31,34 +31,36 @@ import { AdBotAction, AdBotKeyword, AdBotStats, normalizeQuery } from './ad-bot'
 import { BidLadderStep, bidForPosition, bidForReach, policyKey, positionForBid } from './auto-bidder';
 
 // План рекламы (кампании, тесты потолков, узкие ключи, акценты, уступки, органика, льготы, названия) — в ad-ladder-plan.ts;
-// здесь только правила. Списки реэкспортируются, чтобы старые импорты из './ad-ladder' работали.
-import { AD_LADDER_CAP_TESTS, AD_LADDER_DEFAULT_CAMPAIGNS, BIG_SIZE_QUERY, AD_LADDER_FOCUS, AD_LADDER_HOLD_TOP, AD_LADDER_LAUNCH_UNTIL, AD_LADDER_NARROW, AD_LADDER_ORGANIC, AD_LADDER_YIELD, LADDER_CAMPAIGN_LABELS, LadderCapTest, LadderFocus, LadderNarrow, LadderYield } from './ad-ladder-plan';
+// здесь только правила: функции получают план параметром, сервис (modules/ads/ad-ladder.service.ts) передаёт его явно,
+// а проверки правил (__tests__/ad-ladder.spec.ts) — свои примеры. Список кампаний по умолчанию и короткие названия для отчёта
+// берутся из плана здесь. Списки реэкспортируются, чтобы старые импорты из './ad-ladder' работали.
+import { AD_LADDER_DEFAULT_CAMPAIGNS, BIG_SIZE_QUERY, LADDER_CAMPAIGN_LABELS, LadderCapTest, LadderFocus, LadderNarrow, LadderYield } from './ad-ladder-plan';
 export * from './ad-ladder-plan';
 
 export const AD_LADDER_NARROW_NO_SALE_SPEND = 25_000;
 
 /** Класс «узкие ключи товара» для фразы кампании; null — фраза не узкая (действуют классы по словам). */
-export function narrowClass(campaignId: string, query: string, table: Record<string, LadderNarrow> = AD_LADDER_NARROW): LadderQueryClass | null {
+export function narrowClass(campaignId: string, query: string, table: Record<string, LadderNarrow>): LadderQueryClass | null {
   const row = table[campaignId];
   const q = normalizeQuery(query);
   if (!row || !row.queries.some((item) => normalizeQuery(item) === q)) return null;
   return { name: 'узкие ключи товара', match: () => true, cap: row.cap, colors: 1, maxDrr: row.maxDrr, noSaleSpend: AD_LADDER_NARROW_NO_SALE_SPEND };
 }
 
-export function activeCapTests(today: string, table: LadderCapTest[] = AD_LADDER_CAP_TESTS): LadderCapTest[] {
+export function activeCapTests(today: string, table: LadderCapTest[]): LadderCapTest[] {
   return table.filter((row) => today <= row.until && (!row.from || today >= row.from));
 }
 
-export function activeFocus(today: string, table: LadderFocus[] = AD_LADDER_FOCUS): LadderFocus[] {
+export function activeFocus(today: string, table: LadderFocus[]): LadderFocus[] {
   return table.filter((row) => today <= row.until);
 }
 
-export function activeYield(today: string, table: LadderYield[] = [...AD_LADDER_YIELD, ...AD_LADDER_ORGANIC]): LadderYield[] {
+export function activeYield(today: string, table: LadderYield[]): LadderYield[] {
   return table.filter((row) => row.from <= today && today <= row.until);
 }
 
 /** Акцент для фразы кампании: потолок ДРР, целевое место или охват и потолок ставки (наибольшие из подходящих); null — фраза не в акценте. */
-export function focusFor(campaignId: string, query: string, focus: LadderFocus[], narrow: Record<string, LadderNarrow> = AD_LADDER_NARROW): { maxDrr: number; position: number | null; cap: number | null; reach: number | null; colors: number | null } | null {
+export function focusFor(campaignId: string, query: string, focus: LadderFocus[], narrow: Record<string, LadderNarrow>): { maxDrr: number; position: number | null; cap: number | null; reach: number | null; colors: number | null } | null {
   const q = normalizeQuery(query);
   const isNarrow = narrowClass(campaignId, query, narrow) !== null;
   const hits = focus.filter((row) => row.campaignId === campaignId && (!row.query || row.query.test(q)) && !(row.broadOnly && isNarrow));
@@ -69,11 +71,11 @@ export function focusFor(campaignId: string, query: string, focus: LadderFocus[]
 }
 
 /** Потолок ДРР акцента для фразы кампании; null — фраза не в акценте. */
-export function focusDrr(campaignId: string, query: string, focus: LadderFocus[]): number | null {
-  return focusFor(campaignId, query, focus)?.maxDrr ?? null;
+export function focusDrr(campaignId: string, query: string, focus: LadderFocus[], narrow: Record<string, LadderNarrow>): number | null {
+  return focusFor(campaignId, query, focus, narrow)?.maxDrr ?? null;
 }
 
-export function launchCampaigns(today: string, table: Record<string, string> = AD_LADDER_LAUNCH_UNTIL): Set<string> {
+export function launchCampaigns(today: string, table: Record<string, string>): Set<string> {
   return new Set(Object.entries(table).filter(([, until]) => today <= until).map(([id]) => id));
 }
 
@@ -237,7 +239,7 @@ export const ladderKey = (keyword: Pick<AdBotKeyword, 'campaignId' | 'skuGroupId
  * но расход разошёлся на четыре цвета, ни один не набрал порога данных (30 000), и проверка цвета молчала. Если запрос
  * в целом выше потолка, в топ-10 остаются только цвета, которые сами окупаются (есть продажи и их ДРР в пределах);
  * при ДРР запроса выше вдвое или расходе без продаж остальным — минимальная ставка. */
-export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = AD_LADDER_DEFAULTS, recent: Set<string> = new Set(), launch: Set<string> = new Set(), hold: Record<string, number> = AD_LADDER_HOLD_TOP, tests: LadderCapTest[] = [], narrow: Record<string, LadderNarrow> = AD_LADDER_NARROW, focus: LadderFocus[] = [], yields: LadderYield[] = []): LadderDecision[] {
+export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = AD_LADDER_DEFAULTS, recent: Set<string> = new Set(), launch: Set<string> = new Set(), hold: Record<string, number> = {}, tests: LadderCapTest[] = [], narrow: Record<string, LadderNarrow> = {}, focus: LadderFocus[] = [], yields: LadderYield[] = []): LadderDecision[] {
   const decisions: LadderDecision[] = [];
   const byQuery = new Map<string, LadderKeyword[]>();
   for (const keyword of keywords) {
