@@ -75,7 +75,8 @@ export const AD_LADDER_HOLD_TOP: Record<string, number> = {};
  * sochiq стоял 16-м при потолке 25 000 и всё равно продавал — небесно-голубой 10 продаж за 19–25.10 при ДРР 4,8 %, на
  * sochiqlar серый — 4 продажи при 6 %; неделю пробуем топ-10 до 35 000, стоп при ДРР выше 8 %.
  */
-export type LadderCapTest = { campaignId: string; skuGroupId: string; query: string; cap: number; maxDrr: number; until: string };
+/** from — с какого дня тест действует (без поля — с момента записи); until — последний день. */
+export type LadderCapTest = { campaignId: string; skuGroupId: string; query: string; cap: number; maxDrr: number; until: string; from?: string };
 // Тесты потолков Сердечек (HEARTS_PUSH_QUERIES: 11 фраз × 2 цвета до 70 000, ДРР до 30 %, 02–16.11.2026) сняты 04.11.2026
 // («лишь бы не просрать деньги»): за 7 дней ДРР 53 %, две узбекские фразы «для лица и тела» — 58 000 без продаж.
 export const AD_LADDER_CAP_TESTS: LadderCapTest[] = [
@@ -92,6 +93,14 @@ export const AD_LADDER_CAP_TESTS: LadderCapTest[] = [
   ...['полотенце банное', 'банное полотенце'].map((query) => ({ campaignId: '305324', skuGroupId: '5326345', query, cap: 60_000, maxDrr: 15, until: '2026-12-31' })),
   ...['белое банное полотенце', 'белые банные полотенца', 'белое полотенце', 'махровое полотенце банное', 'полотенца банное', 'полотенце банное 500 гр', 'полотенце 70х140 хлопок', 'полотенце банное махровое']
     .map((query) => ({ campaignId: '305324', skuGroupId: '5326345', query, cap: 30_000, maxDrr: 15, until: '2026-12-31' })),
+  // Владелец 19.12.2026: до Нового года без поставок, «нужно постараться продать всё». Серое лицевое J471 5374108 — 56 шт при
+  // 2,4 в день («срочно нужно продавать»): держим его в топ-10 лицевых фраз до 31.12 (на «sochiq yuz» он и так первый и продаёт,
+  // на русских «полотенце для лица» / «лицевое полотенце» стояли голубой J471 и серый J403, у которого осталось 4 шт).
+  ...['полотенце для лица', 'лицевое полотенце', 'sochiq yuz', 'yuz sochiq'].map((query) => ({ campaignId: '305122', skuGroupId: '5374108', query, cap: 40_000, maxDrr: 15, from: '2026-12-19', until: '2026-12-31' })),
+  // Комплекты HAVANA шоколадный (27 шт) и молочный (24 шт) продаются по 2–3 в неделю: новогодние запросы покупателей
+  // («yangi yil sochiqlari» — 239 показов и 3 продажи за 2 месяца, HAVANA там 13-я) — им, по одному цвету на запрос.
+  { campaignId: '286528', skuGroupId: '5856539', query: 'yangi yil sochiqlari', cap: 30_000, maxDrr: 15, from: '2026-12-19', until: '2026-12-31' },
+  { campaignId: '286528', skuGroupId: '5856538', query: 'yangi yil sochiq', cap: 30_000, maxDrr: 15, from: '2026-12-19', until: '2026-12-31' },
 ];
 
 /**
@@ -136,7 +145,9 @@ export const AD_LADDER_NARROW: Record<string, LadderNarrow> = {
   // Халат (3726808), 16.12.2026: все фразы кампании — свои; тёмно-синий (на фото мужчина) — мужские и общие, пудровый — женские.
   // Потолок 45 000 → 70 000 в тот же день (владелец: «нет, ставь и туда»): топ-10 «халат мужской», «халат банный» и др. 46 000–57 000.
   '357288': { cap: 70_000, maxDrr: 15, queries: ['банный халат мужской', 'banniy xalat', 'банный халат', 'banya xalat', 'халат банный', 'халат мужской', 'мужской халат', 'халат махровый', 'бани халат', 'banya halat', 'banniy halat', 'hammom xalatlari', 'махровый халат', 'мужской банный халат', 'bani xalat erkaklar uchun',
-    'банный халат женский', 'bani xalat', 'махровый халат женский', 'xalat ayollar uchun yumshoq', 'vanna xalat', 'ayollar halati', 'халатлар', 'халат банный женский'] },
+    'банный халат женский', 'bani xalat', 'махровый халат женский', 'xalat ayollar uchun yumshoq', 'vanna xalat', 'ayollar halati', 'халатлар', 'халат банный женский',
+    // 19.12.2026: «парные халаты», «juftlik xalatlar» и «халат в подарок» — халата в выдаче не было вовсе (белому, проверка спроса).
+    'парные халаты', 'juftlik xalatlar', 'халат в подарок'] },
   // Кухонное круглое (3728258), 16.12.2026: сначала потолок был 15 000 (товар дешёвый), владелец решил брать топ-10, пока нет отзывов
   // и заказов: рекомендуемые ставки Uzum 42 000–67 000, поэтому потолок 70 000 (= maxBid).
   '357289': { cap: 70_000, maxDrr: 15, queries: ['полотенце для кухни', 'кухонные полотенца', 'oshxona sochiq', 'oshxona sochiqlari lattalar', 'полотенце кухонное микрофибра', 'коврик для посуды', 'коврик для сушки посуды', 'idishlarni quritish uchun oshxona'] },
@@ -151,7 +162,7 @@ export function narrowClass(campaignId: string, query: string, table: Record<str
 }
 
 export function activeCapTests(today: string, table: LadderCapTest[] = AD_LADDER_CAP_TESTS): LadderCapTest[] {
-  return table.filter((row) => today <= row.until);
+  return table.filter((row) => today <= row.until && (!row.from || today >= row.from));
 }
 
 /**

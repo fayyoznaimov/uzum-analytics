@@ -372,6 +372,20 @@ describe('лестница ставок', () => {
     expect(activeFocus('2027-01-01').some((row) => row.campaignId === '357288')).toBe(false);
   });
 
+  it('19.12.2026 без поставок до Нового года: серое лицевое J471 и новогодние запросы комплектов HAVANA держим в топ-10 до 31.12', () => {
+    const tests = activeCapTests('2026-12-20');
+    expect(tests.filter((row) => row.campaignId === '305122' && row.skuGroupId === '5374108').map((row) => row.query)).toEqual(['полотенце для лица', 'лицевое полотенце', 'sochiq yuz', 'yuz sochiq']);
+    expect(tests.some((row) => row.skuGroupId === '5856539' && row.query === 'yangi yil sochiqlari')).toBe(true);
+    expect(activeCapTests('2027-01-01').some((row) => row.skuGroupId === '5374108' || row.skuGroupId === '5856539')).toBe(false);
+    expect(activeCapTests('2026-12-18').some((row) => row.skuGroupId === '5374108' || row.skuGroupId === '5856539')).toBe(false);
+    // Серый — второй цвет на фразе, но тест держит его в топ-10, пока его собственный ДРР ≤ 15 %.
+    const face = (g: string) => ({ ...kw(g, 'полотенце для лица', 20_000, 30_000), campaignId: '305122' });
+    expect(planLadderBids([face('5374111'), face('5374108')], undefined, undefined, undefined, undefined, tests).map((row) => [row.keyword.skuGroupId, row.role])).toEqual([['5374111', 'top'], ['5374108', 'top']]);
+    // Новые фразы халата — узкие ключи карточки (потолок 70 000), а не «остальные» с 20 000.
+    const robe = { ...kw('6924486', 'халат в подарок', 20_000, 45_000), campaignId: '357288' };
+    expect(planLadderBids([robe])[0]).toMatchObject({ role: 'top' });
+  });
+
   it('новый плед 350238 после поставки 16.12: режим до Нового года, запросы с топ-10 органики — без рекламы', () => {
     expect(activeFocus('2026-12-31').some((row) => row.campaignId === '350238')).toBe(true);
     expect(activeFocus('2027-01-01').some((row) => row.campaignId === '350238')).toBe(false);
