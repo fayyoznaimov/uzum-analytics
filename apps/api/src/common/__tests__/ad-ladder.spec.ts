@@ -266,10 +266,10 @@ describe('лестница ставок', () => {
 
   it('акцент: Сердечки, сауна и 100×150 у J471/J403 — потолок ДРР 15 % до 03.12, остальное по-старому', () => {
     const focus = activeFocus('2026-11-16'); // после теста Сердечек 13–15.11
-    expect(focus).toHaveLength(5);
-    expect(activeFocus('2026-11-13')).toHaveLength(6);
-    expect(activeFocus('2026-12-04')).toHaveLength(2); // новый плед и сауна — до 31.12
-    expect(activeFocus('2026-12-22')).toHaveLength(2);
+    expect(focus).toHaveLength(6); // + халат 19.12 (до 31.12)
+    expect(activeFocus('2026-11-13')).toHaveLength(7);
+    expect(activeFocus('2026-12-04')).toHaveLength(3); // новый плед, сауна и общие фразы халата — до 31.12
+    expect(activeFocus('2026-12-22')).toHaveLength(3);
     expect(activeFocus('2027-01-01')).toHaveLength(0);
     expect(focusDrr('337334', 'полотенце для лица', focus)).toBe(20); // Сердечки с 12.11.2026 — 20 %, ставка до 45 000; с 24.11 топ-10 вместо топ-5
     expect(focusFor('337334', 'полотенце для лица', focus)).toEqual({ maxDrr: 20, position: null, cap: 45_000, reach: null, colors: null });
@@ -358,6 +358,18 @@ describe('лестница ставок', () => {
     expect(planLadderBids([kitchen(80_000)])[0]).toMatchObject({ role: 'other', action: null });
     // «бани»/«банный» в запросе халата — не размер полотенца: у SKU «HALAT-СИНИЙ-56» размера полотенца нет, остаток считается весь.
     expect(colourStockBlock('bani xalat', [{ title: 'FAYYOZ-HALAT-ПУДР-54', quantity: 5 }, { title: 'FAYYOZ-HALAT-ПУДР-56', quantity: 4 }], 5)).toBeNull();
+  });
+
+  it('халат 19.12: общие фразы держат в топ-10 и белый, и тёмно-синий до 31.12; остальные фразы — один цвет', () => {
+    const focus = activeFocus('2026-12-19');
+    const robe = (g: string, query: string, top10: number) => ({ ...kw(g, query, 20_000, top10), campaignId: '357288' });
+    const general = planLadderBids([robe('6924486', 'банный халат', 40_000), robe('6924490', 'банный халат', 42_000)], undefined, undefined, launchCampaigns('2026-12-19'), undefined, [], undefined, focus);
+    expect(general.map((row) => row.role)).toEqual(['top', 'top']);
+    // Без акцента второй цвет не продаёт — ниже топа (правило 05.12).
+    expect(planLadderBids([robe('6924486', 'банный халат', 40_000), robe('6924490', 'банный халат', 42_000)], undefined, undefined, launchCampaigns('2026-12-19')).map((row) => row.role)).toEqual(['top', 'other']);
+    // Мужская фраза не в списке — по-прежнему один цвет.
+    expect(planLadderBids([robe('6924490', 'халат мужской', 40_000), robe('6960083', 'халат мужской', 42_000)], undefined, undefined, launchCampaigns('2026-12-19'), undefined, [], undefined, focus).map((row) => row.role)).toEqual(['top', 'other']);
+    expect(activeFocus('2027-01-01').some((row) => row.campaignId === '357288')).toBe(false);
   });
 
   it('новый плед 350238 после поставки 16.12: режим до Нового года, запросы с топ-10 органики — без рекламы', () => {

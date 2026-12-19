@@ -169,7 +169,8 @@ export function activeCapTests(today: string, table: LadderCapTest[] = AD_LADDER
  * фразы, которых нет в узких ключах карточки (AD_LADDER_NARROW). */
 /** colors — сколько цветов держать на фразе (не меньше, чем у класса): у нового пледа два цвета разных размеров, это два
  * разных покупателя, а не спор своих объявлений за одно место. */
-export type LadderFocus = { campaignId: string; query?: RegExp; maxDrr: number; until: string; note: string; position?: number; cap?: number; reach?: number; broadOnly?: boolean; colors?: number };
+/** hold — держать в топ-10 все цвета до `colors`, даже если второй ещё не продаёт сам (решение владельца, а не проверка спроса). */
+export type LadderFocus = { campaignId: string; query?: RegExp; maxDrr: number; until: string; note: string; position?: number; cap?: number; reach?: number; broadOnly?: boolean; colors?: number; hold?: boolean };
 export const BIG_SIZE_QUERY = /(саун|бан[яи]|бассейн|sauna|basseyn|banya|katta|100 ?[xх]? ?150|больш)/;
 export const AD_LADDER_FOCUS: LadderFocus[] = [
   // 12–24.11.2026 было position: 5 (топ-5). 24.11 владелец: «во всех актуальных запросах — в топ-10»; топ-5 дороже потолка
@@ -193,6 +194,10 @@ export const AD_LADDER_FOCUS: LadderFocus[] = [
   // В тот же день владелец про зелёный и серый (по 24 шт): «их нужно рекламировать активно» — потолок снова 70 000, ДРР 20 %.
   // Отличие от ноября (ДРР 27 %): на фразу один цвет, второй тогда потратил 292 тыс. на 2 продажи.
   { campaignId: '350238', maxDrr: 20, cap: 70_000, colors: 2, until: '2026-12-31', note: 'Новый плед: тёмно-зелёный и серый 200×220 в топ-10, ставка до 70 000, ДРР до 20 %' },
+  // Халат 3726808, владелец 19.12.2026 про общие фразы («банный халат», «халат махровый»…): «можно и там и там». 16.12 они были
+  // переданы белому 6924486, но у белого в наличии только 56–60; тёмно-синий 6924490 (52–60) открывают вдвое чаще (21 % против 12 %).
+  // Обе группы держим в топ-10 до Нового года, без поставок до 31.12 надо продать остаток.
+  { campaignId: '357288', query: /^(банный халат|халат банный|халат махровый|махровый халат|hammom xalatlari)$/, maxDrr: 15, cap: 70_000, colors: 2, hold: true, until: '2026-12-31', note: 'Халат: общие фразы — белому и тёмно-синему' },
 ];
 
 export function activeFocus(today: string, table: LadderFocus[] = AD_LADDER_FOCUS): LadderFocus[] {
@@ -475,6 +480,7 @@ export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = 
     const focused = focusFor(rows[0].campaignId, rows[0].query, focus, narrow);
     const capped = focused?.cap && focused.cap > heldCls.cap ? { ...heldCls, cap: Math.min(cfg.maxBid, focused.cap) } : heldCls;
     const cls = focused?.colors && focused.colors > capped.colors ? { ...capped, colors: focused.colors } : capped;
+    const forcedColours = focus.some((row) => row.hold && row.campaignId === rows[0].campaignId && (!row.query || row.query.test(normalizeQuery(rows[0].query))));
     const place = focused?.position ?? cfg.topPosition;
     const placeName = focused?.reach ? `охват ${focused.reach} %` : place === cfg.topPosition ? 'топ-10' : `топ-${place}`;
     const classDrr = Math.max(cls.maxDrr ?? cfg.maxDrrPercent, focused?.maxDrr ?? 0);
@@ -517,7 +523,7 @@ export function planLadderBids(keywords: LadderKeyword[], cfg: AdLadderConfig = 
       // Боевой — только если сама цена топ-10 не дороже потолка: иначе ставка упиралась бы в потолок и покупала 13–27 место
       // (Сердечки 31.10–02.11: 70 000 за «полотенце для рук» при топ-10 от 131 000). Запас 3 % потолком обрезать можно.
       // Один цвет на карточку; второй (до cls.colors) — только если сам продаёт в пределах потолка ДРР (05.12.2026).
-      const isTop = !yielded && !noStock && !verdict.blocked && (test ? top10.cpm <= test.cap : top10.cpm <= cls.cap && chosen < cls.colors && (chosen === 0 || proven || Boolean(held)));
+      const isTop = !yielded && !noStock && !verdict.blocked && (test ? top10.cpm <= test.cap : top10.cpm <= cls.cap && chosen < cls.colors && (chosen === 0 || proven || Boolean(held) || forcedColours));
       if (isTop) chosen++;
       const common = { campaignId: keyword.campaignId, campaignName: keyword.campaignName, skuGroupId: keyword.skuGroupId, groupTitle: keyword.skuGroupId, adId: keyword.adId, query: keyword.query, oldCpm: keyword.cpm, stopWords: keyword.stopWords };
       let next: number | null = null;
