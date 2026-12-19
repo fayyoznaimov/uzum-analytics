@@ -6,7 +6,6 @@
     "start:dev": "nest start --watch",
     "build": "nest build",
     "start:prod": "node dist/src/main.js",
-    "start:docker": "node dist/main.js",
     "lint": "tsc --noEmit",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev --name init",

@@ -6,14 +6,14 @@ set -a
 . ./.env
 set +a
 
-API_URL=${SMOKE_API_URL:-http://localhost:4000/api}
-WEB_URL=${SMOKE_WEB_URL:-http://localhost:3000}
+API_URL=${SMOKE_API_URL:-http://localhost:${API_PORT:-4100}/api}
+WEB_URL=${SMOKE_WEB_URL:-http://localhost:${WEB_PORT:-3200}}
 
 wait_url(){
   url=$1; name=$2; retries=${3:-60}
   i=0
   until curl -fsS "$url" >/dev/null 2>&1; do
-    i=$((i+1)); [ "$i" -ge "$retries" ] && { echo "[FAIL] $name не ответил: $url"; docker compose ps; exit 1; }
+    i=$((i+1)); [ "$i" -ge "$retries" ] && { echo "[FAIL] $name не ответил: $url"; systemctl --user --no-pager is-active uzum-postgres uzum-api uzum-web; exit 1; }
     sleep 2
   done
   echo "[OK] $name"
