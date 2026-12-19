@@ -1,0 +1,16 @@
+# Ночная копия базы — см. scripts/backup-db.sh.
+# Установка: cp deploy/systemd/uzum-backup.* ~/.config/systemd/user/ &&
+#            systemctl --user daemon-reload && systemctl --user enable --now uzum-backup.timer
+[Unit]
+Description=Uzum Analytics nightly database backup
+After=uzum-postgres.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/uzum
+EnvironmentFile=%h/uzum/.env
+Environment=PATH=%h/.nvm/versions/node/v20.20.2/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/bash %h/uzum/scripts/backup-db.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min

@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly Uzum Analytics database backup (03:15 server time)
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -18,6 +18,8 @@
 
 Сервер магазина, без Docker: службы `systemd --user` `uzum-postgres`, `uzum-api` (порт 4100), `uzum-web` (порт 3200) в `~/uzum`. Первая установка — `scripts/deploy-rootless.sh`.
 
+Копия базы — каждую ночь в 03:15 в `~/backups/uzum/` (14 дней), см. `scripts/backup-db.sh`.
+
 Выкладка: push в `main` → GitHub Actions на сервере → `scripts/auto-deploy.sh` (тесты, проверка типов, сборка, схема базы, перезапуск, проверка; при ошибке — откат и сообщение в Telegram).
 
 ## Проверка
