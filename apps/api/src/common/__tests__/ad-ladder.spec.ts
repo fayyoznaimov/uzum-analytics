@@ -374,7 +374,7 @@ describe('лестница ставок', () => {
 
   it('19.12.2026 без поставок до Нового года: серое лицевое J471 и новогодние запросы комплектов HAVANA держим в топ-10 до 31.12', () => {
     const tests = activeCapTests('2026-12-20');
-    expect(tests.filter((row) => row.campaignId === '305122' && row.skuGroupId === '5374108').map((row) => row.query)).toEqual(['полотенце для лица', 'лицевое полотенце', 'sochiq yuz', 'yuz sochiq']);
+    expect(tests.filter((row) => row.campaignId === '305122' && row.skuGroupId === '5374108').map((row) => row.query)).toEqual(['полотенце для лица', 'лицевое полотенце', 'sochiq yuz', 'yuz sochiq', 'полотенце', 'полотенца', 'sochiq', 'sochiqlar']);
     expect(tests.some((row) => row.skuGroupId === '5856539' && row.query === 'yangi yil sochiqlari')).toBe(true);
     expect(activeCapTests('2027-01-01').some((row) => row.skuGroupId === '5374108' || row.skuGroupId === '5856539')).toBe(false);
     expect(activeCapTests('2026-12-18').some((row) => row.skuGroupId === '5374108' || row.skuGroupId === '5856539')).toBe(false);
