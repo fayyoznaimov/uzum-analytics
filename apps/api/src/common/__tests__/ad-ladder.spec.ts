@@ -378,6 +378,7 @@ describe('лестница ставок', () => {
     expect(tests.some((row) => row.skuGroupId === '5856539' && row.query === 'yangi yil sochiqlari')).toBe(true);
     expect(activeCapTests('2027-01-01').some((row) => row.skuGroupId === '5374108' || row.skuGroupId === '5856539')).toBe(false);
     expect(activeCapTests('2026-12-18').some((row) => row.skuGroupId === '5374108' || row.skuGroupId === '5856539')).toBe(false);
+    expect(tests.filter((row) => row.campaignId === '337334').map((row) => row.query)).toEqual(['салфетка махровая', 'полотенце для рук', "qo'l sochiq", 'qol sochiq', 'махровые полотенца для рук']);
     // Серый — второй цвет на фразе, но тест держит его в топ-10, пока его собственный ДРР ≤ 15 %.
     const face = (g: string) => ({ ...kw(g, 'полотенце для лица', 20_000, 30_000), campaignId: '305122' });
     expect(planLadderBids([face('5374111'), face('5374108')], undefined, undefined, undefined, undefined, tests).map((row) => [row.keyword.skuGroupId, row.role])).toEqual([['5374111', 'top'], ['5374108', 'top']]);
