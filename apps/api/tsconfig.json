@@ -9,11 +9,13 @@
     "target": "ES2022",
     "sourceMap": true,
     "outDir": "./dist",
+    "rootDir": "./",
     "baseUrl": "./",
     "incremental": true,
     "skipLibCheck": true,
     "strict": true,
     "strictPropertyInitialization": false,
     "esModuleInterop": true
-  }
+  },
+  "include": ["src/**/*.ts", "scripts/**/*.ts"]
 }

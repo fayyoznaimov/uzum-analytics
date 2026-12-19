@@ -30,6 +30,8 @@ Run from the repo root unless noted. npm is required (`.npmrc` sets `legacy-peer
 
 `test:types:api` compiles `apps/api` against a **hand-written Prisma client stub** (`apps/api/audit/prisma-client-stub.ts`, wired via `tsconfig.audit.json` path mapping) so type-checking passes without a real `prisma generate`. If you change how Prisma models/enums are used in a way the stub doesn't cover, update the stub.
 
+The API build (`nest build`, `tsc --noEmit`) compiles only `apps/api/src` and `apps/api/scripts` (`include` in `apps/api/tsconfig.json`, output `dist/src/main.js`). One-off probes and exports go to `_local/` (not in Git), never into `apps/api` — until 19.12.2026 the build picked up everything in `apps/api/tmp`, and a broken draft there could fail a deploy.
+
 Tests: Vitest with no config file — any `*.spec.ts` under `apps/api` is picked up; they live in `__tests__/` folders beside the code they cover and almost all target the pure modules in `apps/api/src/common/`.
 
 ## Architecture
