@@ -840,3 +840,22 @@ model SupplierEntry {
   @@index([shopId, day])
   @@index([itemId])
 }
+
+/// Свои расходы бизнеса, о которых Uzum не знает: зарплата, аренда, съёмка, сервисы.
+/// В себестоимость штуки и в «чистую прибыль» по товарам не входят — показываются отдельной строкой
+/// «прибыль после своих расходов» (common/business-expenses.ts).
+model BusinessExpense {
+  id        String   @id @default(cuid())
+  shopId    String
+  /// День расхода по Ташкенту, YYYY-MM-DD.
+  day       String
+  /// Ключ категории из BUSINESS_EXPENSE_CATEGORIES.
+  category  String
+  /// Сумма в сумах, всегда положительная.
+  amount    Decimal  @db.Decimal(18, 2)
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([shopId, day])
+}

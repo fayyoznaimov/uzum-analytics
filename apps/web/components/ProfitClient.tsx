@@ -5,6 +5,7 @@ import AppShell from './AppShell';
 import { MetricCard, Status } from './UI';
 import { api, money } from '@/lib/api';
 import { useOverview } from '@/lib/overview';
+import { useAnalyticsPeriod } from '@/lib/period';
 
 const pct=(value:number,base:number)=>base?value/base*100:0;
 const signed=(value:number)=>`${value<0?'− ':''}${money(Math.abs(value))}`;
@@ -14,6 +15,9 @@ const dayLabel=(value:string)=>new Date(`${value}T12:00:00+05:00`).toLocaleDateS
 
 export default function ProfitClient(){
  const {data,loading,error,reload:load}=useOverview();const [openOrders,setOpenOrders]=useState<Record<string,boolean>>({});
+ // Свои расходы бизнеса (экран «Свои расходы») в чистую прибыль по товарам не входят — показываются отдельной строкой под расчётом.
+ const {query}=useAnalyticsPeriod();const [own,setOwn]=useState<number|null>(null);
+ useEffect(()=>{let live=true;setOwn(null);api(`/business-expenses?${query}`).then((r:any)=>{if(live)setOwn(Number(r?.total||0))}).catch(()=>undefined);return()=>{live=false}},[query]);
  const m=data?.metrics||{};const ads=data?.advertising||{};
  const orderedPotentialKnown=Boolean(m.orderedPotentialProfitKnown);
  const realizedInputsKnown=Number(m.realizedPayoutPendingOrders||0)===0&&Number(m.realizedMissingCostItems||0)===0;
@@ -100,6 +104,7 @@ export default function ProfitClient(){
    </section>
    <section className="panel profit-flow"><div className="panel-head"><div><h2>От выкупленного товара до чистой прибыли</h2><p>Это расчёт по товарам, фактически выданным покупателям в выбранном периоде. Дата создания заказа может быть более ранней.</p></div><Status tone="green">{data?.period?.days||1} дн.</Status></div>
     <div className="profit-equation"><div><ReceiptText/><span>Выкуплено покупателями</span><b>{money(revenue)}</b></div><i>−</i><div><BadgePercent/><span>Удержания Uzum</span><b>{money(revenue-payout)}</b></div><i>=</i><div><CircleDollarSign/><span>Выплата по выкупам</span><b>{realizedInputsKnown?money(payout):'—'}</b></div><i>−</i><div><Truck/><span>Расходы после выплаты</span><b>{realizedInputsKnown?money(payout-profit):'—'}</b></div><i>=</i><div className={realizedInputsKnown&&profit>=0?'result positive-bg':'result negative-bg'}><TrendingUp/><span>{realizedProfitKnown?'Чистая прибыль':'Прибыль на сейчас'}</span><b>{realizedInputsKnown?money(profit):'—'}</b><small>{realizedProfitKnown?'финальный расчёт':'реклама свежего периода может дополниться'}</small></div></div>
+    {own!==null&&<div className="profit-own"><span>Свои расходы бизнеса за период</span><b>{own>0?`− ${money(own)}`:'не внесены'}</b>{own>0&&<><span>{realizedProfitKnown?'Прибыль после своих расходов':'После своих расходов на сейчас'}</span><b className={realizedInputsKnown?profit-own>=0?'plus':'minus':''}>{realizedInputsKnown?signed(profit-own):'не рассчитана'}</b></>}<a href="/expenses">{own>0?'Открыть':'Внести'} →</a></div>}
    </section>
    <section className="panel"><div className="panel-head"><div><h2>За что и сколько вы платите</h2><p>Сумма, доля от оплаченных продаж и источник каждого расхода.</p></div><Status tone="blue">Всего {money(totalCosts)}</Status></div>
     <div className="profit-table"><div className="profit-table-row head"><span>Группа</span><span>Статья</span><span>Сумма</span><span>% продаж</span><span>На товар</span><span>Источник</span></div>{rows.map(row=><div className="profit-table-row" key={row.name}><span>{row.group}</span><b>{row.name}</b><strong>{expenseValue(row.value)}</strong><span>{pct(row.value,revenue).toFixed(2)}%</span><span>{expenseValue(units?row.value/units:0)}</span><small>{row.source}</small></div>)}</div>

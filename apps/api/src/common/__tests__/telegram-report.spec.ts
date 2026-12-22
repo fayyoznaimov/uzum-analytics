@@ -130,4 +130,25 @@ describe('итоги в Telegram: текст', () => {
     expect(month.split('\n')[0]).toBe('🗓 Итоги месяца: ноябрь 2026');
     expect(month).toContain('К прошлому месяцу: выкуп +5 %');
   });
+
+  it('месяц: свои расходы — отдельной строкой после прибыли по товарам', () => {
+    const range = reportRange('month', '2026-12-01');
+    const at = { key: 'month' as const, from: '2026-11-01', to: '2026-11-30', title: 'ноябрь 2026' };
+    const report = (metrics: Record<string, unknown>, ownExpenses: number | null, advertising?: Record<string, unknown>) =>
+      formatPeriodReport({ range, summary: buildMiniAppSummary(overview(metrics, advertising), at), fees: [], deductions: 0, ownExpenses });
+    const closed = report({ profit: 6_000_000, profitKnown: true }, 4_500_000);
+    expect(closed).toContain('Прибыль: 6 млн');
+    expect(closed).toContain('Свои расходы: 4,5 млн · после них 1,5 млн');
+    // Расходов больше прибыли — минус показываем как есть.
+    expect(report({ profit: 6_000_000, profitKnown: true }, 7_000_000)).toContain('Свои расходы: 7 млн · после них −1 млн');
+    // Прибыль ещё уточнится рекламой — остаток тоже «на сейчас».
+    expect(report({ profit: 6_000_000, profitKnown: false }, 4_500_000, { freshExpenseMayBeIncomplete: true })).toContain('Свои расходы: 4,5 млн · после них на сейчас 1,5 млн');
+    // Прибыль не рассчитана — остаток не выдумываем.
+    const unknown = report({ profit: null, profitKnown: false, realizedMissingCostItems: 3 }, 4_500_000);
+    expect(unknown).toContain('Свои расходы: 4,5 млн\n');
+    expect(unknown).not.toContain('после них');
+    // Расходы не внесены — строки нет.
+    expect(report({ profit: 6_000_000, profitKnown: true }, 0)).not.toContain('Свои расходы');
+    expect(report({ profit: 6_000_000, profitKnown: true }, null)).not.toContain('Свои расходы');
+  });
 });

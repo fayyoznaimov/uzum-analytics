@@ -68,6 +68,7 @@ export class DigestService {
       fees: Array.isArray(overview?.otherFees?.breakdown) ? overview.otherFees.breakdown.map((row: any) => ({ code: String(row?.code || ''), label: String(row?.label || ''), amount: Number(row?.amount) || 0 })) : [],
       deductions: Number(overview?.metrics?.otherMarketplaceDeductions) || 0,
       delta: deltas ? { units: pick(deltas.units), revenue: pick(deltas.revenue), profit: pick(deltas.profit) } : null,
+      ownExpenses: kind === 'month' ? await this.ownExpenses(range.from, range.to) : null,
     });
     if (!options.send) return { range, sent: false, text, skipped: null };
     const type = kind === 'day' ? 'DAILY_DIGEST' : kind === 'week' ? 'WEEKLY_DIGEST' : 'MONTHLY_DIGEST';
@@ -109,5 +110,13 @@ export class DigestService {
       return state === 'WAITING' ? [{ units, revenue: Number(order.grossRevenue), payout: Number(order.payout), payoutReported: Boolean(order.payoutReported), orderedAt: order.orderedAt }] : [];
     });
     return summarizeWaiting(rows);
+  }
+
+  /** Свои расходы бизнеса за дни периода (экран «Свои расходы»); null — магазина нет. */
+  private async ownExpenses(from: string, to: string) {
+    const shop = await this.prisma.shop.findFirst({ where: { isActive: true }, select: { id: true } });
+    if (!shop) return null;
+    const rows = await this.prisma.businessExpense.findMany({ where: { shopId: shop.id, day: { gte: from, lte: to } }, select: { amount: true } });
+    return rows.reduce((total: number, row: any) => total + Number(row.amount), 0);
   }
 }

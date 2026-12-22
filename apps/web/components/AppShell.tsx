@@ -14,16 +14,16 @@ import PeriodPicker from './PeriodPicker';
 // «Авто-ставка» и «Качество карточек» из меню убраны, но открываются по прямой ссылке.
 const nav: Array<[string, string, any, string[]?]> = [
   ['/dashboard', 'Главная', LayoutDashboard, ['/goals']], ['/wallet', 'Кошелёк', WalletCards],
-  ['/profit', 'Профит', ChartNoAxesCombined, ['/monthly']], ['/ordered', 'Заказы', ClipboardList, ['/hourly']],
+  ['/profit', 'Профит', ChartNoAxesCombined, ['/monthly', '/expenses']], ['/ordered', 'Заказы', ClipboardList, ['/hourly']],
   ['/products', 'Товары', PackageSearch, ['/costs', '/competitors']], ['/warehouse', 'Склад и поставки', Boxes, ['/supplies', '/losses']],
   ['/ads', 'Реклама', Megaphone, ['/auto-bidder']], ['/reviews', 'Отзывы', MessageSquareText, ['/quality']],
   ['/supplier', 'Долг поставщику', HandCoins], ['/settings', 'Настройки', Settings],
 ];
 
 // Вкладки внутри объединённых пунктов меню.
-const tabs = { profit: [['/profit', 'За период'], ['/monthly', 'По месяцам']], ordered: [['/ordered', 'Заказы'], ['/hourly', 'По часам']], products: [['/products', 'Товары и цены'], ['/costs', 'Себестоимость']], warehouse: [['/warehouse', 'Склад'], ['/supplies', 'Поставки'], ['/losses', 'Потери']] } as Record<string, Array<[string, string]>>;
+const tabs = { profit: [['/profit', 'За период'], ['/monthly', 'По месяцам'], ['/expenses', 'Свои расходы']], ordered: [['/ordered', 'Заказы'], ['/hourly', 'По часам']], products: [['/products', 'Товары и цены'], ['/costs', 'Себестоимость']], warehouse: [['/warehouse', 'Склад'], ['/supplies', 'Поставки'], ['/losses', 'Потери']] } as Record<string, Array<[string, string]>>;
 const subtabs: Record<string, Array<[string, string]>> = {
-  '/profit': tabs.profit, '/monthly': tabs.profit, '/ordered': tabs.ordered, '/hourly': tabs.ordered,
+  '/profit': tabs.profit, '/monthly': tabs.profit, '/expenses': tabs.profit, '/ordered': tabs.ordered, '/hourly': tabs.ordered,
   '/products': tabs.products, '/costs': tabs.products, '/warehouse': tabs.warehouse, '/supplies': tabs.warehouse, '/losses': tabs.warehouse,
 };
 

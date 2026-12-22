@@ -7,6 +7,7 @@
  * Модуль чистый: периоды и текст. Цифры — из DashboardService.overview через buildMiniAppSummary (те же правила
  * «известно / на сейчас / не рассчитана», что в мини-приложении).
  */
+import { profitAfterOwnExpenses } from './business-expenses';
 import type { MiniAppSummary } from './telegram-miniapp';
 
 export type ReportKind = 'day' | 'week' | 'month';
@@ -111,6 +112,11 @@ export type ReportInput = {
   deductions: number;
   /** Изменение к прошлому такому же периоду, % (overview.comparison.deltas); null — не сравниваем. */
   delta?: { units: number | null; revenue: number | null; profit: number | null } | null;
+  /**
+   * Свои расходы бизнеса за период (business-expenses.ts); пусто или 0 — строки нет. Передаётся только в отчёт за месяц:
+   * зарплата и аренда записываются одним днём, в неделе они дали бы случайный минус.
+   */
+  ownExpenses?: number | null;
 };
 
 /** Текст отчёта: итог, строка на статью расхода, прибыль с пометкой «точно / на сейчас / не рассчитана». */
@@ -167,6 +173,14 @@ export function formatPeriodReport(input: ReportInput): string {
     lines.push(`Прибыль: не рассчитана${reasons.length ? ` — ${reasons.join('; ')}` : ''}`);
   }
   if (d && d.profit !== null && s.profit.net !== null) lines.push(`Прибыль к прошлому периоду: ${signedPct(d.profit)}`);
+  // Свои расходы не входят в «Прибыль» выше (она по товарам) — отдельная строка; без рассчитанной прибыли остаток не печатаем.
+  const own = Number(input.ownExpenses) || 0;
+  if (own > 0) {
+    const closed = s.profit.net !== null;
+    const base = closed ? s.profit.net : blocking.length ? null : s.profit.current;
+    const after = profitAfterOwnExpenses(base, base !== null, own);
+    lines.push(`Свои расходы: ${shortMoney(own)}${after === null ? '' : ` · после них ${closed ? '' : 'на сейчас '}${shortMoney(after)}`}`);
+  }
   if (range.kind !== 'day') {
     const days = Math.round((Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / 86_400_000) + 1;
     if (days > 1) lines.push(`В среднем в день: заказов ${(s.ordered.units / days).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} шт, выкупов ${(s.bought.units / days).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} шт`);

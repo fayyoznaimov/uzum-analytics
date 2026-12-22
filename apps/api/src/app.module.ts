@@ -54,6 +54,8 @@ import { MiniAppController } from './modules/miniapp/miniapp.controller';
 import { MiniAppService } from './modules/miniapp/miniapp.service';
 import { SupplierLedgerController } from './modules/supplier-ledger/supplier-ledger.controller';
 import { SupplierLedgerService } from './modules/supplier-ledger/supplier-ledger.service';
+import { BusinessExpensesController } from './modules/business-expenses/business-expenses.controller';
+import { BusinessExpensesService } from './modules/business-expenses/business-expenses.service';
 
 @Module({
   imports: [
@@ -72,7 +74,7 @@ import { SupplierLedgerService } from './modules/supplier-ledger/supplier-ledger
   controllers: [
     HealthController, AuthController, IntegrationsController, CostsController, GoalsController,
     DashboardController, ProductsController, SyncController, SuppliesController, WarehouseController, ReviewsController,
-    FinancialStatementsController, PricingController, CompetitorsController, CompetitorWatchController, MarketingController, AdsController, MiniAppController, SupplierLedgerController,
+    FinancialStatementsController, PricingController, CompetitorsController, CompetitorWatchController, MarketingController, AdsController, MiniAppController, SupplierLedgerController, BusinessExpensesController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
@@ -80,7 +82,7 @@ import { SupplierLedgerService } from './modules/supplier-ledger/supplier-ledger
     CompetitorsService,
     PrismaService, CryptoService, TelegramClient, OpenclawClient, AuthService, AuthGuard, IntegrationsService, CabinetAuthService,
     CostsService, GoalsService, DashboardService, CabinetBalanceService, ProductsService, SyncService, SuppliesService,
-    WarehouseService, DigestService, ReturnsWatchService, ReviewsService, FinancialStatementsService, PricingService, PromoPricingService, AutoPricingService, AdAgentService, AdBotService, PriceExperimentService, AutoBidderService, AdLadderService, MiniAppService, SupplierLedgerService,
+    WarehouseService, DigestService, ReturnsWatchService, ReviewsService, FinancialStatementsService, PricingService, PromoPricingService, AutoPricingService, AdAgentService, AdBotService, PriceExperimentService, AutoBidderService, AdLadderService, MiniAppService, SupplierLedgerService, BusinessExpensesService,
   ],
 })
 export class AppModule {}
