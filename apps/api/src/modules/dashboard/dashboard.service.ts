@@ -14,9 +14,10 @@ import { classifyStoredOrder } from '../../common/order-state';
 import { applyPayoutDeductions, availableBalance, basketCredit, basketEligibleDate, buildWithdrawalBasket } from '../../common/payout-basket';
 import { loadBoostState } from '../../common/boost-state';
 import { cabinetBalanceUsable } from '../../common/cabinet-balance';
-import { PeriodQuery, resolvePeriod, tashkentHour, tashkentKey } from '../../common/period';
+import { BusinessExpenseLike, ownExpenseMonths } from '../../common/business-expenses';
+import { PeriodQuery, resolvePeriod, shiftMonth, tashkentHour, tashkentKey } from '../../common/period';
 import { PrismaService } from '../../common/prisma.service';
-import { buildProfitDays } from '../../common/profit-days';
+import { buildProfitDays, ProfitMonth, profitMonths } from '../../common/profit-days';
 import { GoalsService } from '../goals/goals.service';
 
 // Узкая выборка вместо include: полный include тянул raw-JSON заказа, позиции и
@@ -316,6 +317,60 @@ export class DashboardService {
       select: { id: true, finishedAt: true },
     });
     return `${last?.id ?? 'none'}:${last?.finishedAt?.getTime() ?? 0}`;
+  }
+
+  /**
+   * Прибыль по календарным месяцам — тот же расчёт обзора за длинный период, разложенный
+   * по месяцам (common/profit-days.ts, profitMonths). Обзор за полгода — это строки по каждому
+   * заказу, поэтому в памяти держим только итог по месяцам; правила свежести те же, что у
+   * кэша обзора: устаревшее отдаём сразу и пересчитываем в фоне.
+   */
+  private readonly monthsCache = new Map<string, { computedAt: number; stamp: string; data: ProfitMonth[] }>();
+  private readonly monthsInFlight = new Map<string, Promise<ProfitMonth[]>>();
+
+  private async profitMonthsFor(from: string, to: string): Promise<ProfitMonth[]> {
+    const key = `${from}:${to}`;
+    const stamp = await this.dataStamp();
+    const cached = this.monthsCache.get(key);
+    if (cached && cached.stamp === stamp && Date.now() - cached.computedAt < DashboardService.OVERVIEW_CACHE_TTL_MS) return cached.data;
+    let running = this.monthsInFlight.get(key);
+    if (!running) {
+      running = this.computeOverview({ from, to, compare: '0' })
+        .then((overview: any) => {
+          const data = profitMonths(overview?.profitDays ?? []);
+          // «to» — сегодняшний день, ключ меняется каждые сутки: вчерашние ключи не копим.
+          for (const old of [...this.monthsCache.keys()]) if (!old.endsWith(`:${to}`)) this.monthsCache.delete(old);
+          this.monthsCache.set(key, { computedAt: Date.now(), stamp, data });
+          return data;
+        })
+        .finally(() => this.monthsInFlight.delete(key));
+      this.monthsInFlight.set(key, running);
+    }
+    if (!cached) return running;
+    running.catch((error: any) => this.cacheLogger.error(`Фоновый пересчёт месяцев не удался (${key}): ${error?.message || error}`));
+    return cached.data;
+  }
+
+  /**
+   * Таблица «По месяцам»: выкупы, прибыль по товарам, свои расходы бизнеса и остаток после них
+   * за последние месяцы, идущий месяц — по сегодня. От выбранного на экране периода не зависит.
+   * Свои расходы читаются при каждом запросе мимо кэша: только что внесённый расход виден сразу.
+   */
+  async monthly(monthsRaw?: string | number) {
+    const months = Math.min(12, Math.max(1, Math.round(Number(monthsRaw)) || 6));
+    const to = tashkentKey(new Date());
+    const currentMonth = to.slice(0, 7);
+    const from = `${shiftMonth(currentMonth, -(months - 1))}-01`;
+    const shop = await this.prisma.shop.findFirst({ where: { isActive: true }, select: { id: true } });
+    if (!shop) return { empty: true, from, to, currentMonth, months, rows: [] };
+    const [profit, expenses] = await Promise.all([
+      this.profitMonthsFor(from, to),
+      this.prisma.businessExpense.findMany({ where: { shopId: shop.id, day: { gte: from, lte: to } } }),
+    ]);
+    const entries: BusinessExpenseLike[] = (expenses as any[]).map((row) => ({
+      id: row.id, day: row.day, category: row.category, amount: Number(row.amount), note: row.note ?? null, createdAt: row.createdAt,
+    }));
+    return { from, to, currentMonth, months, rows: ownExpenseMonths(profit, entries, currentMonth) };
   }
 
   private async computeOverview(query: PeriodQuery = {}) {

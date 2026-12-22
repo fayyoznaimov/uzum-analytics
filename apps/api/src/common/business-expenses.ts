@@ -93,6 +93,57 @@ export function summarizeBusinessExpenses(entries: BusinessExpenseLike[], from: 
   };
 }
 
+export type OwnExpenseMonthRow = {
+  /** YYYY-MM по Ташкенту. */
+  month: string;
+  from: string; to: string; days: number;
+  /** Месяц ещё идёт: цифры по сегодняшний день. */
+  current: boolean;
+  revenue: number; units: number; orders: number;
+  /** Прибыль по товарам; null — не рассчитана (нет выплаты или себестоимости). */
+  profit: number | null;
+  /** false — в месяце есть свежие дни, за которые Uzum ещё не списал рекламу: цифра «на сейчас». */
+  profitFinal: boolean;
+  ownExpenses: number; ownCount: number;
+  ownByCategory: Array<{ key: string; label: string; amount: number }>;
+  /** null — расходы за месяц не внесены или прибыль не рассчитана. */
+  afterOwn: number | null;
+};
+
+/**
+ * Таблица «По месяцам»: к прибыли по товарам каждого месяца — свои расходы этого месяца и остаток.
+ * Расход берётся по дню записи в границах месяца (идущий месяц — по сегодня).
+ * Самые старые месяцы без выкупов и без расходов отбрасываются: магазина тогда ещё не было.
+ */
+export function ownExpenseMonths(
+  months: Array<{ month: string; from: string; to: string; days: number; revenue: number; units: number; orders: number; profit: number; inputsKnown: boolean; final: boolean }>,
+  entries: BusinessExpenseLike[],
+  currentMonth: string,
+): OwnExpenseMonthRow[] {
+  const rows = [...months]
+    .sort((a, b) => b.month.localeCompare(a.month))
+    .map((month) => {
+      const own = summarizeBusinessExpenses(entries, month.from, month.to);
+      return {
+        month: month.month, from: month.from, to: month.to, days: month.days,
+        current: month.month === currentMonth,
+        revenue: month.revenue, units: month.units, orders: month.orders,
+        profit: month.inputsKnown && Number.isFinite(month.profit) ? month.profit : null,
+        profitFinal: month.inputsKnown && month.final,
+        ownExpenses: own.total, ownCount: own.count,
+        ownByCategory: own.byCategory.map(({ key, label, amount }) => ({ key, label, amount })),
+        afterOwn: own.total > 0 ? profitAfterOwnExpenses(month.profit, month.inputsKnown, own.total) : null,
+      };
+    });
+  while (rows.length > 1) {
+    const oldest = rows[rows.length - 1];
+    // Сборы Uzum без единого выкупа (хранение до первой продажи) — тоже жизнь магазина, такой месяц оставляем.
+    if (oldest.orders > 0 || oldest.revenue !== 0 || oldest.ownExpenses > 0 || (oldest.profit ?? 0) !== 0) break;
+    rows.pop();
+  }
+  return rows;
+}
+
 /**
  * Прибыль после своих расходов. null — когда прибыль по товарам ещё не рассчитана
  * (нет выплаты или себестоимости): вычитать расходы из неизвестной цифры нельзя.

@@ -22,4 +22,6 @@ export function resolvePeriod(query:PeriodQuery={}):ResolvedPeriod{
  return{from:atStart(fromDate),to:atEnd(toDate),fromDate,toDate,days,compare,prevFrom:atStart(prevFromDate),prevTo:atEnd(prevToDate),prevFromDate,prevToDate};
 }
 export function tashkentKey(date:Date){return dateString(date)}
+/** Месяц YYYY-MM, сдвинутый на delta месяцев: чистая арифметика по году и месяцу, без часовых поясов. */
+export function shiftMonth(month:string,delta:number){const [year,mon]=month.split('-').map(Number);const d=new Date(Date.UTC(year,mon-1+delta,1));return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}`}
 export function tashkentHour(date:Date){return Number(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Tashkent',hour:'2-digit',hourCycle:'h23'}).format(date))}

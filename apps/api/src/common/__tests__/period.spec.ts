@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolvePeriod, tashkentHour, tashkentKey } from '../period';
+import { resolvePeriod, shiftMonth, tashkentHour, tashkentKey } from '../period';
 
 describe('period selection', () => {
   it('swaps reversed dates and calculates inclusive days', () => {
@@ -14,5 +14,15 @@ describe('period selection', () => {
     const date = new Date('2026-07-12T20:30:00Z');
     expect(tashkentKey(date)).toBe('2026-07-13');
     expect(tashkentHour(date)).toBe(1);
+  });
+});
+
+describe('shiftMonth', () => {
+  it('сдвигает месяц через границу года в обе стороны', () => {
+    expect(shiftMonth('2026-12', 0)).toBe('2026-12');
+    expect(shiftMonth('2026-12', -5)).toBe('2026-07');
+    expect(shiftMonth('2026-12', 1)).toBe('2027-01');
+    expect(shiftMonth('2027-01', -1)).toBe('2026-12');
+    expect(shiftMonth('2027-03', -11)).toBe('2026-04');
   });
 });

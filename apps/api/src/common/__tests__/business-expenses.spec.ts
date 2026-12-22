@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUSINESS_EXPENSE_CATEGORIES, BUSINESS_EXPENSE_KEYS, BusinessExpenseLike, businessExpenseLabel, isCalendarDay, normalizeBusinessExpense, profitAfterOwnExpenses, summarizeBusinessExpenses } from '../business-expenses';
+import { BUSINESS_EXPENSE_CATEGORIES, BUSINESS_EXPENSE_KEYS, BusinessExpenseLike, businessExpenseLabel, isCalendarDay, normalizeBusinessExpense, ownExpenseMonths, profitAfterOwnExpenses, summarizeBusinessExpenses } from '../business-expenses';
 
 const entry = (id: string, day: string, category: string, amount: number, extra: Partial<BusinessExpenseLike> = {}): BusinessExpenseLike => ({ id, day, category, amount, note: null, ...extra });
 
@@ -89,5 +89,56 @@ describe('profitAfterOwnExpenses', () => {
     expect(profitAfterOwnExpenses(12_000_000, false, 4_500_000)).toBeNull();
     expect(profitAfterOwnExpenses(null, true, 4_500_000)).toBeNull();
     expect(profitAfterOwnExpenses(Number.NaN, true, 0)).toBeNull();
+  });
+});
+
+describe('ownExpenseMonths', () => {
+  const month = (key: string, to: string, extra: Partial<{ revenue: number; units: number; orders: number; profit: number; inputsKnown: boolean; final: boolean }> = {}) => ({
+    month: key, from: `${key}-01`, to, days: Number(to.slice(8)), revenue: 60_000_000, units: 900, orders: 800, profit: 15_000_000, inputsKnown: true, final: true, ...extra,
+  });
+
+  it('к каждому месяцу — свои расходы этого месяца и остаток', () => {
+    const rows = ownExpenseMonths(
+      [month('2026-11', '2026-11-30'), month('2026-12', '2026-12-22', { profit: 9_000_000, final: false })],
+      [entry('a', '2026-12-01', 'SALARY', 3_500_000), entry('b', '2026-12-10', 'RENT', 1_500_000), entry('c', '2026-11-01', 'SALARY', 3_500_000), entry('d', '2026-11-30', 'CONTENT', 800_000)],
+      '2026-12',
+    );
+    expect(rows.map((row) => row.month)).toEqual(['2026-12', '2026-11']);
+    expect(rows[0]).toMatchObject({ current: true, profit: 9_000_000, profitFinal: false, ownExpenses: 5_000_000, ownCount: 2, afterOwn: 4_000_000 });
+    expect(rows[0].ownByCategory).toEqual([{ key: 'SALARY', label: 'Зарплата', amount: 3_500_000 }, { key: 'RENT', label: 'Аренда', amount: 1_500_000 }]);
+    expect(rows[1]).toMatchObject({ current: false, profit: 15_000_000, profitFinal: true, ownExpenses: 4_300_000, afterOwn: 10_700_000 });
+  });
+
+  it('расход идущего месяца, записанный будущим днём, пока не считается', () => {
+    const [row] = ownExpenseMonths([month('2026-12', '2026-12-22')], [entry('a', '2026-12-25', 'SALARY', 3_500_000), entry('b', '2026-12-22', 'RENT', 1_500_000)], '2026-12');
+    expect(row.ownExpenses).toBe(1_500_000);
+    expect(row.afterOwn).toBe(13_500_000);
+  });
+
+  it('без рассчитанной прибыли остаток не считает, расходы всё равно показывает', () => {
+    const [row] = ownExpenseMonths([month('2026-12', '2026-12-22', { inputsKnown: false, final: false })], [entry('a', '2026-12-01', 'SALARY', 3_500_000)], '2026-12');
+    expect(row.profit).toBeNull();
+    expect(row.profitFinal).toBe(false);
+    expect(row.ownExpenses).toBe(3_500_000);
+    expect(row.afterOwn).toBeNull();
+  });
+
+  it('месяц без внесённых расходов — остаток пустой, а не равный прибыли', () => {
+    const [row] = ownExpenseMonths([month('2026-12', '2026-12-22')], [], '2026-12');
+    expect(row.ownExpenses).toBe(0);
+    expect(row.afterOwn).toBeNull();
+  });
+
+  it('отбрасывает старые пустые месяцы, но не пустой месяц посреди истории и не идущий', () => {
+    const empty = { revenue: 0, units: 0, orders: 0, profit: 0 };
+    const rows = ownExpenseMonths(
+      [month('2026-07', '2026-07-31', empty), month('2026-08', '2026-08-31', empty), month('2026-09', '2026-09-30'), month('2026-10', '2026-10-31', empty), month('2026-11', '2026-11-30')],
+      [], '2026-11',
+    );
+    expect(rows.map((row) => row.month)).toEqual(['2026-11', '2026-10', '2026-09']);
+    expect(ownExpenseMonths([month('2026-12', '2026-12-01', empty)], [], '2026-12')).toHaveLength(1);
+    // Расход или сбор Uzum без единого выкупа — месяц остаётся.
+    expect(ownExpenseMonths([month('2026-07', '2026-07-31', empty), month('2026-08', '2026-08-31')], [entry('a', '2026-07-15', 'RENT', 1_000_000)], '2026-08')).toHaveLength(2);
+    expect(ownExpenseMonths([month('2026-07', '2026-07-31', { ...empty, profit: -40_000 }), month('2026-08', '2026-08-31')], [], '2026-08')).toHaveLength(2);
   });
 });

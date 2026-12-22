@@ -36,6 +36,58 @@ export type ProfitDay = {
   profitEstimated: number;
 };
 
+export type ProfitMonthDay = {
+  date: string; orderedRevenue: number; orderedUnits: number; orderedOrders: number;
+  payout: number; profit: number;
+  /** День финален: выплата и себестоимость известны, реклама за него уже списана. */
+  profitKnown?: boolean;
+  /** Выплата и себестоимость известны (свежий день, по которому ждём только рекламу, сюда входит). */
+  profitEstimateKnown?: boolean;
+};
+
+export type ProfitMonth = {
+  /** YYYY-MM по Ташкенту. */
+  month: string;
+  /** Первый и последний день месяца, попавшие в расчёт: идущий месяц — по сегодня. */
+  from: string; to: string; days: number;
+  /** Выкупы: выручка, штуки, заказы — по дню выдачи. */
+  revenue: number; units: number; orders: number; payout: number;
+  /** Прибыль по товарам: выплата − себестоимость − налог − фактическая реклама − сборы Uzum. */
+  profit: number;
+  /** По каждому дню известны выплата и себестоимость. Без этого прибыль месяца не показывают. */
+  inputsKnown: boolean;
+  /** Свежих дней нет: реклама списана за каждый день, цифра больше не изменится. */
+  final: boolean;
+};
+
+/**
+ * Дни прибыли → календарные месяцы, от нового к старому. В месяц попадают те же строки,
+ * что и в обзор за этот месяц: заказ — по дню выдачи, реклама и сборы Uzum — по дню списания.
+ * День без отметки о полноте данных считается неизвестным: прибыль не угадываем.
+ */
+export function profitMonths(days: ProfitMonthDay[]): ProfitMonth[] {
+  const byMonth = new Map<string, ProfitMonth>();
+  for (const day of days) {
+    const month = day.date.slice(0, 7);
+    const row = byMonth.get(month) ?? {
+      month, from: day.date, to: day.date, days: 0,
+      revenue: 0, units: 0, orders: 0, payout: 0, profit: 0, inputsKnown: true, final: true,
+    };
+    row.days += 1;
+    if (day.date < row.from) row.from = day.date;
+    if (day.date > row.to) row.to = day.date;
+    row.revenue += day.orderedRevenue;
+    row.units += day.orderedUnits;
+    row.orders += day.orderedOrders;
+    row.payout += day.payout;
+    row.profit += day.profit;
+    row.inputsKnown = row.inputsKnown && day.profitEstimateKnown === true;
+    row.final = row.final && day.profitKnown === true;
+    byMonth.set(month, row);
+  }
+  return [...byMonth.values()].sort((a, b) => b.month.localeCompare(a.month));
+}
+
 export function buildProfitDays(
   from: Date,
   to: Date,
