@@ -6,8 +6,12 @@ import { parseInventoryWorkbook } from '../../common/inventory-report';
 import { lossReport, mergeLossInputs, RETURN_TRANSIT_DAYS } from '../../common/inventory-losses';
 import { lostRevenueForSku, SkuSale, StockPoint } from '../../common/lost-revenue';
 import { classifyStoredOrder } from '../../common/order-state';
+import { skuTraits, stockWhere } from '../../common/stock-where';
 import { PrismaService } from '../../common/prisma.service';
 import { IntegrationsService } from '../integrations/integrations.service';
+
+/** Заказ ждёт выкупа дольше — уже зависший (тот же порог, что STUCK_ORDER_WATCH_DAYS по умолчанию). */
+const WAITING_LONG_DAYS = 14;
 
 @Injectable()
 export class WarehouseService {
@@ -278,28 +282,20 @@ SKU: ${parsed.rows.length}
     };
   }
 
-  /**
-   * Расчёт потерь FBO по SKU (логика и оговорки — common/inventory-losses.ts): принято по накладным
-   * против продано + в заказах + на складе + брак, отмены и возвраты за 30 дней — «возможно едут обратно».
-   */
-  async losses() {
-    const shop = await this.activeShop();
+  /** Движение штук по каждому SKU: принято, продано, ждёт выкупа, могло поехать обратно, лежит, брак — основа «Склада» и «Потерь». */
+  private async skuFlows(shopId: string) {
     const returnFrom = new Date(Date.now() - RETURN_TRANSIT_DAYS * 86_400_000);
-    const [skus, supplyItems, orderItems, warehouseSnapshots, supplies, firstOrder, unlinked] = await Promise.all([
+    const [skus, supplyItems, orderItems, warehouseSnapshots] = await Promise.all([
       this.prisma.sku.findMany({
-        where: { product: { shopId: shop.id } },
-        select: { id: true, sellerSku: true, stock: true, product: { select: { title: true } }, costs: { orderBy: { validFrom: 'desc' }, take: 1, select: { amount: true, packagingCost: true, warehouseLogisticsCost: true, additionalCost: true } } },
+        where: { product: { shopId } },
+        select: { id: true, sellerSku: true, stock: true, raw: true, product: { select: { id: true, externalId: true, title: true } }, costs: { orderBy: { validFrom: 'desc' }, take: 1, select: { amount: true, packagingCost: true, warehouseLogisticsCost: true, additionalCost: true } } },
       }),
-      this.prisma.supplyItem.findMany({ where: { supply: { shopId: shop.id, type: 'FBO' } }, select: { skuId: true, acceptedQuantity: true } }),
+      this.prisma.supplyItem.findMany({ where: { supply: { shopId, type: 'FBO' } }, select: { skuId: true, acceptedQuantity: true } }),
       this.prisma.orderItem.findMany({
-        where: { skuId: { not: null }, order: { shopId: shop.id } },
+        where: { skuId: { not: null }, order: { shopId } },
         select: { skuId: true, quantity: true, returns: true, order: { select: { state: true, status: true, orderedAt: true, issuedAt: true } } },
       }),
-      this.prisma.skuWarehouseSnapshot.findMany({ where: { sku: { product: { shopId: shop.id } } }, orderBy: { capturedAt: 'desc' }, select: { skuId: true, defectedTotal: true, capturedAt: true } }),
-      this.prisma.supply.findMany({ where: { shopId: shop.id, type: 'FBO', units: { gt: 0 } }, select: { createdAt: true, plannedAt: true }, orderBy: { createdAt: 'asc' } }),
-      this.prisma.order.findFirst({ where: { shopId: shop.id, orderedAt: { not: null } }, orderBy: { orderedAt: 'asc' }, select: { orderedAt: true } }),
-      // Позиции заказов без привязки к SKU в расчёт не попадают — показываем, сколько их.
-      this.prisma.orderItem.aggregate({ where: { skuId: null, order: { shopId: shop.id } }, _sum: { quantity: true } }),
+      this.prisma.skuWarehouseSnapshot.findMany({ where: { sku: { product: { shopId } } }, orderBy: { capturedAt: 'desc' }, select: { skuId: true, defectedTotal: true, capturedAt: true } }),
     ]);
 
     const accepted = new Map<string, number>();
@@ -329,15 +325,17 @@ SKU: ${parsed.rows.length}
     const defective = new Map<string, number>();
     for (const row of warehouseSnapshots) if (!defective.has(row.skuId)) defective.set(row.skuId, row.defectedTotal);
 
-    // Старый и новый SKU одного товара (J471 «лицевой» → «лицево») — одна строка, иначе потеря выдумывается.
-    const report = lossReport(mergeLossInputs(skus.map((sku) => {
+    const inputs = skus.map((sku) => {
       const cost = sku.costs[0];
       const unitCost = cost ? Number(cost.amount) + Number(cost.packagingCost) + Number(cost.warehouseLogisticsCost) + Number(cost.additionalCost) : 0;
       const flow = flows.get(sku.id) ?? { sold: 0, inOrders: 0, maybeReturning: 0 };
       return {
         skuId: sku.id,
+        productId: sku.product.id,
+        productExternalId: sku.product.externalId,
         sellerSku: sku.sellerSku || '—',
         title: sku.product.title,
+        ...skuTraits(sku.raw),
         accepted: accepted.get(sku.id) ?? 0,
         ...flow,
         stock: sku.stock,
@@ -345,7 +343,47 @@ SKU: ${parsed.rows.length}
         // 0 и меньше — себестоимость не задана (у старых SKU J471 стоит 0), а не «потеря ничего не стоит».
         unitCost: unitCost > 0 ? unitCost : null,
       };
-    })));
+    });
+    return { inputs, unmatchedAccepted, defectSnapshotAt: warehouseSnapshots[0]?.capturedAt ?? null };
+  }
+
+  /** Где сейчас штуки каждой номенклатуры: на складе Uzum, ждут выкупа, едут обратно (логика — common/stock-where.ts). */
+  async where() {
+    const shop = await this.activeShop();
+    const longBefore = new Date(Date.now() - WAITING_LONG_DAYS * 86_400_000);
+    const waiting = { shopId: shop.id, state: 'WAITING' };
+    const [flows, lastSync, long, unlinked] = await Promise.all([
+      this.skuFlows(shop.id),
+      this.prisma.syncRun.findFirst({ where: { shopId: shop.id, type: 'FULL', status: 'SUCCESS' }, orderBy: { startedAt: 'desc' }, select: { finishedAt: true } }),
+      this.prisma.orderItem.aggregate({ where: { order: { ...waiting, orderedAt: { lt: longBefore } } }, _sum: { quantity: true } }),
+      this.prisma.orderItem.aggregate({ where: { skuId: null, order: waiting }, _sum: { quantity: true } }),
+    ]);
+    return {
+      ...stockWhere(flows.inputs),
+      updatedAt: lastSync?.finishedAt ?? null,
+      waitingLong: { days: WAITING_LONG_DAYS, units: Number(long._sum.quantity ?? 0) },
+      // Заказы, которые не удалось привязать к артикулу: в таблице их нет.
+      unlinkedWaiting: Number(unlinked._sum.quantity ?? 0),
+      returnTransitDays: RETURN_TRANSIT_DAYS,
+    };
+  }
+
+  /**
+   * Расчёт потерь FBO по SKU (логика и оговорки — common/inventory-losses.ts): принято по накладным
+   * против продано + в заказах + на складе + брак, отмены и возвраты за 30 дней — «возможно едут обратно».
+   */
+  async losses() {
+    const shop = await this.activeShop();
+    const [flows, supplies, firstOrder, unlinked] = await Promise.all([
+      this.skuFlows(shop.id),
+      this.prisma.supply.findMany({ where: { shopId: shop.id, type: 'FBO', units: { gt: 0 } }, select: { createdAt: true, plannedAt: true }, orderBy: { createdAt: 'asc' } }),
+      this.prisma.order.findFirst({ where: { shopId: shop.id, orderedAt: { not: null } }, orderBy: { orderedAt: 'asc' }, select: { orderedAt: true } }),
+      // Позиции заказов без привязки к SKU в расчёт не попадают — показываем, сколько их.
+      this.prisma.orderItem.aggregate({ where: { skuId: null, order: { shopId: shop.id } }, _sum: { quantity: true } }),
+    ]);
+
+    // Старый и новый SKU одного товара (J471 «лицевой» → «лицево») — одна строка, иначе потеря выдумывается.
+    const report = lossReport(mergeLossInputs(flows.inputs));
     const firstSupplyAt = supplies[0] ? (supplies[0].plannedAt ?? supplies[0].createdAt) : null;
     return {
       ...report,
@@ -355,9 +393,9 @@ SKU: ${parsed.rows.length}
         firstOrderAt: firstOrder?.orderedAt ?? null,
         // Заказы старше первой накладной в базе — значит, часть поставок не синхронизирована.
         ordersBeforeSupplies: Boolean(firstSupplyAt && firstOrder?.orderedAt && firstOrder.orderedAt < firstSupplyAt),
-        unmatchedAccepted,
+        unmatchedAccepted: flows.unmatchedAccepted,
         unlinkedOrderUnits: Number(unlinked._sum.quantity ?? 0),
-        defectSnapshotAt: warehouseSnapshots[0]?.capturedAt ?? null,
+        defectSnapshotAt: flows.defectSnapshotAt,
         returnTransitDays: RETURN_TRANSIT_DAYS,
       },
     };

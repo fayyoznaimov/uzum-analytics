@@ -3,16 +3,21 @@ import { ChangeEvent, useEffect, useState } from 'react';
 import { AlertTriangle, Boxes, FileSpreadsheet, PackagePlus, RefreshCw, Search, ShieldAlert, TrendingUp, Upload } from 'lucide-react';
 import AppShell from './AppShell';
 import { api, apiForm, money } from '@/lib/api';
+import StockWhere from './StockWhere';
 import { Status } from './UI';
 
 export default function WarehouseClient(){
- const [data,setData]=useState<any>(null);const [lost,setLost]=useState<any>(null);const [q,setQ]=useState('');const [status,setStatus]=useState('');const [busy,setBusy]=useState(false);const [message,setMessage]=useState('');
+ const [data,setData]=useState<any>(null);const [lost,setLost]=useState<any>(null);const [q,setQ]=useState('');const [status,setStatus]=useState('');const [busy,setBusy]=useState(false);const [message,setMessage]=useState('');const [excel,setExcel]=useState(false);
  const load=()=>api(`/warehouse/overview?search=${encodeURIComponent(q)}&status=${encodeURIComponent(status)}`).then(setData).catch(e=>setMessage(e.message));
- useEffect(()=>{const t=setTimeout(load,250);return()=>clearTimeout(t)},[q,status]);
- useEffect(()=>{api('/warehouse/lost-revenue?days=30').then(setLost).catch(()=>setLost(null))},[]);
+ useEffect(()=>{if(!excel)return;const t=setTimeout(load,250);return()=>clearTimeout(t)},[q,status,excel]);
+ useEffect(()=>{if(excel)api('/warehouse/lost-revenue?days=30').then(setLost).catch(()=>setLost(null))},[excel]);
  async function upload(e:ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];if(!file)return;setBusy(true);setMessage('');try{const form=new FormData();form.append('file',file);const r:any=await apiForm('/warehouse/import',form);setMessage(r.duplicate?`Этот отчёт уже загружен (${r.rows} строк)`:`Импортировано ${r.rows} SKU, сопоставлено ${r.matchedSkus}`);await load()}catch(err:any){setMessage(`Ошибка: ${err.message}`)}finally{setBusy(false);e.target.value=''}}
  const s=data?.summary;
  return <AppShell periodEnabled={false} title="Склад и поставки">
+  <StockWhere/>
+  {/* Отчёт из Excel (дни запаса, рекомендованная поставка) — по кнопке: живые остатки выше он не заменяет. */}
+  <div className="losses-filters"><button className={excel?'active':''} aria-expanded={excel} onClick={()=>setExcel(!excel)}>{excel?'Скрыть отчёт Uzum из Excel':'Отчёт Uzum из Excel: дни запаса и что довезти'}</button></div>
+  {excel&&<>
   <div className="warehouse-upload"><div><FileSpreadsheet/><div><b>Загрузите отчёт .xlsx из Uzum</b><span>Повторный файл определяется по SHA-256 и не дублируется</span></div></div><label className="primary"><Upload size={16}/>{busy?'Импорт…':'Импортировать Excel'}<input hidden type="file" accept=".xlsx" disabled={busy} onChange={upload}/></label></div>
   {message&&<div className={message.startsWith('Ошибка')?'error-box settings-notice':'success-box settings-notice'}>{message}</div>}
   {data?.empty?<section className="empty-state"><Boxes/><h2>Отчёт ещё не загружен</h2><p>{data.message}</p></section>:data&&<>
@@ -22,6 +27,7 @@ export default function WarehouseClient(){
    <div className="toolbar warehouse-toolbar"><div className="search"><Search size={17}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Поиск SKU, штрихкода, товара…"/></div><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Все статусы</option><option value="SUPPLY">Нужна поставка</option><option value="ENDING">Заканчивается</option><option value="OVERSTOCK">Избыток</option><option value="DEFECT">Есть брак</option><option value="NEGATIVE">Отрицательная выплата</option></select><button className="ghost" onClick={load}><RefreshCw size={16}/>Обновить</button></div>
    {lost&&lost.rows?.length>0&&<section className="panel"><div className="panel-head"><div><h2>Упущенная выручка за {lost.days} дней <span style={{background:'#FFF4E0',color:'#9A6700',borderRadius:6,padding:'2px 8px',fontSize:11,fontWeight:700,verticalAlign:'middle'}}>ОЦЕНКА</span></h2><p>{lost.note}</p></div><Status tone="amber">≈ {money(lost.totals.lostRevenueEstimate)}</Status></div><table><thead><tr><th>Товар / SKU</th><th>Дней без остатка</th><th>Скорость, шт/дн</th><th>Потеряно ≈ шт.</th><th>Потеряно ≈ сумма</th><th>Сейчас</th></tr></thead><tbody>{lost.rows.slice(0,15).map((r:any)=><tr key={r.skuId}><td style={{maxWidth:320}}><b style={{display:'block',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{r.title}</b><small style={{color:'var(--muted)'}}>{r.sellerSku||'—'}</small></td><td><b style={{color:'#C2362B'}}>{r.outOfStockDays}</b></td><td>{r.dailyRate===null?'нет данных':r.dailyRate.toFixed(2)}</td><td>{r.dailyRate===null?'—':`≈ ${r.lostUnitsEstimate.toFixed(1)}`}</td><td>{r.dailyRate===null?'—':<b>≈ {money(r.lostRevenueEstimate)}</b>}</td><td>{r.stock} шт.</td></tr>)}</tbody></table></section>}
    <section className="panel warehouse-table-wrap"><table className="warehouse-table"><thead><tr><th>Товар / SKU</th><th>Запас дней</th><th>Сейчас МП</th><th>Доступно</th><th>К клиенту</th><th>Возврат</th><th>Довезти</th><th>Должно быть</th><th>Реклама</th><th>Потенц. выплата</th><th>Потенц. прибыль</th><th>ROI запаса</th></tr></thead><tbody>{data.rows.map((r:any)=><tr key={r.id} className={r.endingSoon?'urgent':''}><td><b>{r.productTitle}</b><span>{r.sellerSku}{!r.skuMatched?' • не сопоставлен':''}{!r.hasCost?' • нет себестоимости':''}</span></td><td><b>{r.coverageDays}</b><span>{r.coverageIndicator||'—'}</span></td><td>{r.marketplaceTotal}</td><td>{r.availableForSale}</td><td>{r.toCustomer}</td><td>{r.fromCustomer}</td><td><Status tone={r.recommendedSupply>0?'amber':'gray'}>{r.recommendedSupply}</Status></td><td><b>{r.targetMarketplaceStock}</b></td><td><b>{r.advertisingRateKnown?`${Number(r.advertisingPercent??0).toFixed(1)}%`:'—'}</b><span>{r.advertisingRateKnown?'последняя ставка товара':'нет подтверждённой ставки'}</span></td><td>{money(r.potentialPayoutTotal)}</td><td className={r.potentialNetProfitKnown&&r.potentialNetProfit>=0?'positive':'negative'}>{r.potentialNetProfitKnown?money(r.potentialNetProfit):'нет цены, себестоимости или ставки'}</td><td>{r.potentialNetProfitKnown&&r.potentialStockRoi!==null?`${r.potentialStockRoi.toFixed(1)}%`:'—'}</td></tr>)}</tbody></table></section>
+  </>}
   </>}
  </AppShell>
 }

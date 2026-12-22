@@ -89,8 +89,8 @@ export function lossSkuKey(sellerSku: string): string {
  * то у старого SKU (0), то у нового (17 330), и «не найдено по себестоимости» прыгало на 260 тыс. при тех же штуках.
  * Себестоимость 0 и меньше — не задана, как в автоценах и рекламном боте.
  */
-export function mergeLossInputs(inputs: LossInput[]): Array<LossInput & { mergedSkus: number }> {
-  const groups = new Map<string, LossInput[]>();
+export function mergeLossInputs<T extends LossInput>(inputs: T[]): Array<T & { mergedSkus: number }> {
+  const groups = new Map<string, T[]>();
   for (const input of inputs) {
     const key = lossSkuKey(input.sellerSku) || input.skuId;
     groups.set(key, [...(groups.get(key) ?? []), input]);
