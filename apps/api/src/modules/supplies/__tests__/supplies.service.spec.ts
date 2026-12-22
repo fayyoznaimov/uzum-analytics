@@ -178,4 +178,27 @@ describe('safe supply synchronization', () => {
     expect(syncItems).not.toHaveBeenCalled();
     expect(prisma.supply.update).not.toHaveBeenCalled();
   });
+
+  it('догружает состав только тех принятых накладных, где он не сходится с принятым количеством', async () => {
+    const prisma: any = {
+      supply: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'полная', externalId: '1', raw: { totalAccepted: 10 }, items: [{ acceptedQuantity: 6 }, { acceptedQuantity: 4 }] },
+          { id: 'без строк', externalId: '2', raw: { totalAccepted: 165 }, items: [] },
+          { id: 'поменялась', externalId: '3', raw: { totalAccepted: 9 }, items: [{ acceptedQuantity: 8 }] },
+          { id: 'ничего не принято', externalId: '4', raw: { totalAccepted: 0 }, items: [] },
+        ]),
+      },
+    };
+    const service = new SuppliesService(prisma, {} as any, {} as any);
+    const syncItems = vi.spyOn(service as any, 'syncFboItems').mockRejectedValueOnce(new Error('HTTP 500')).mockResolvedValue(undefined);
+    const now = Date.parse('2026-12-22T12:00:00Z');
+
+    await expect((service as any).loadMissingItems('shop', now)).resolves.toBe(1);
+    expect(syncItems.mock.calls.map(([id]) => id)).toEqual(['без строк', 'поменялась']);
+
+    // Через 10 минут не спрашиваем снова, через 6 часов — да.
+    await expect((service as any).loadMissingItems('shop', now + 600_000)).resolves.toBe(0);
+    await expect((service as any).loadMissingItems('shop', now + 6 * 3_600_000 + 1)).resolves.toBe(2);
+  });
 });

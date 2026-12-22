@@ -216,6 +216,7 @@ export class SuppliesService {
     try {
       try { fbo = await this.syncFbo(shop.id, shop.externalId, cfg.token); }
       catch (error: any) { warnings.push(`FBO: ${error.message}`); }
+      if (!warnings.length) await this.loadMissingItems(shop.id).catch((error: any) => this.logger.warn(`Состав накладных: ${error?.message || error}`));
       try { fbs = await this.syncFbs(shop.id, shop.externalId, cfg.token); }
       catch (error: any) { warnings.push(`FBS: ${error.message}`); }
       const logistics = warnings.length
@@ -238,6 +239,33 @@ export class SuppliesService {
       }
       throw new BadRequestException(error.message);
     }
+  }
+
+  /** Когда накладную перечитывали последний раз (мс): расхождение, которое Uzum не исправляет, не тянем каждые 10 минут. */
+  private readonly itemsReadAt = new Map<string, number>();
+
+  /**
+   * Состав принятых накладных. Раньше он загружался только вместе с расходом на логистику, и накладные, для которых
+   * такой расход не нашёлся однозначно, оставались без строк (22.12.2026) — у трети SKU из-за этого
+   * «Потери» показывали «нет истории поставок». Перечитываем и тогда, когда Uzum поменял принятое количество.
+   */
+  private async loadMissingItems(shopId: string, now = Date.now()) {
+    const supplies = await this.prisma.supply.findMany({
+      where: { shopId, type: SupplyType.FBO, status: 'ACCEPTED' },
+      select: { id: true, externalId: true, raw: true, items: { select: { acceptedQuantity: true } } },
+    });
+    const stale = supplies.filter((supply) => {
+      const accepted = this.num((supply.raw as any)?.totalAccepted);
+      const stored = supply.items.reduce((sum, item) => sum + item.acceptedQuantity, 0);
+      return accepted > 0 && stored !== accepted && now - (this.itemsReadAt.get(supply.id) ?? 0) > 6 * 3_600_000;
+    }).slice(0, 10);
+    let loaded = 0;
+    for (const supply of stale) {
+      this.itemsReadAt.set(supply.id, now);
+      try { await this.syncFboItems(supply.id); loaded++; }
+      catch (error: any) { this.logger.warn(`Состав накладной №${supply.externalId} не прочитан: ${error?.message || error}`); }
+    }
+    return loaded;
   }
 
   private async autoFillLogisticsCosts(shopId: string) {
@@ -366,8 +394,9 @@ export class SuppliesService {
   }
 
   private async applyAllocatedLogisticsCosts(shopId: string) {
+    // Доставка 0 — «не известна», а не «бесплатна»: такие накладные не разбавляют стоимость на штуку (так же считает «Себестоимость»).
     const supplies = await this.prisma.supply.findMany({
-      where: { shopId, type: SupplyType.FBO, items: { some: { skuId: { not: null } } } },
+      where: { shopId, type: SupplyType.FBO, logisticsCost: { gt: 0 }, items: { some: { skuId: { not: null } } } },
       include: { items: true },
     });
     const allocations = new Map<string, { amount: number; units: number }>();
