@@ -3,7 +3,9 @@ import { boostKnownOff, latestAdvertisingRates, skuAdvertisingPercent, TOP_PROMO
 import { loadBoostState } from '../../common/boost-state';
 import { tashkentKey } from '../../common/period';
 import { PrismaService } from '../../common/prisma.service';
+import { isArchivedSku } from '../../common/sku-archive';
 import { selectCurrentSkuPayout, SkuPayoutObservation } from '../../common/sku-payout';
+import { cardName, skuTraits } from '../../common/stock-where';
 
 @Injectable()
 export class CostsService {
@@ -20,7 +22,7 @@ export class CostsService {
     const settings = await this.prisma.financialSettings.findUnique({ where: { shopId: shop.id } });
     const taxPercent = Number(settings?.taxPercent ?? 1);
     const marketplaceCommissionFallbackPercent = Number(settings?.marketplaceCommissionFallbackPercent ?? 0);
-    const rows = await this.prisma.sku.findMany({
+    const found = await this.prisma.sku.findMany({
       where: {
         product: { shopId: shop.id },
         ...(search ? { OR: [
@@ -32,6 +34,7 @@ export class CostsService {
       include: { product: true, costs: { where: { validTo: null }, orderBy: { validFrom: 'desc' }, take: 1 } },
       orderBy: [{ product: { title: 'asc' } }, { sellerSku: 'asc' }],
     });
+    const rows = found.filter((sku) => !isArchivedSku({ externalId: sku.externalId, stock: sku.stock, raw: sku.raw, productRaw: sku.product.raw }));
     const supplyItems = await this.prisma.supplyItem.findMany({
       where: { skuId: { in: rows.map((sku) => sku.id) }, supply: { logisticsCost: { gt: 0 } } },
       include: { supply: { include: { items: true } } },
@@ -93,6 +96,7 @@ export class CostsService {
       payoutBySku.set(item.skuId, current);
     }
     return rows.map((sku) => {
+      const traits = skuTraits(sku.raw);
       const price = Number(sku.price || 0);
       const cost = Number(sku.costs[0]?.amount || 0);
       const packagingCost = Number(sku.costs[0]?.packagingCost || 0);
@@ -117,8 +121,11 @@ export class CostsService {
         sellerSku: sku.sellerSku,
         barcode: sku.barcode,
         product: sku.product.title,
-        color: sku.color,
-        size: sku.size,
+        // Экран собирает SKU по карточкам: ключ — ID карточки, имя — как её называет владелец.
+        productExternalId: sku.product.externalId,
+        card: cardName(sku.sellerSku ?? ''),
+        color: sku.color || traits.color,
+        size: sku.size || traits.size,
         stock: sku.stock,
         price,
         cost,

@@ -56,4 +56,31 @@ describe('CostsService advertising rates', () => {
 
     expect({ percent: row.advertisingPercent, amount: row.advertisingEstimate, source: row.advertisingSource, known: row.marginEstimateKnown }).toEqual({ percent: 4, amount: 4_000, source: 'BOOST_OFF', known: true });
   });
+
+  it('архивные SKU не показывает, живым даёт карточку, цвет и размер', async () => {
+    const productRaw = { status: { value: 'IN_STOCK' }, skuList: [{ skuId: 'live' }, { skuId: 'old' }] };
+    const sku = (id: string, sellerSku: string, archived: boolean, size: string) => ({
+      id, externalId: id, sellerSku, barcode: null, color: null, size: null, stock: 0, price: 50_000, costs: [],
+      raw: { archived, characteristicsList: [
+        { characteristicTitle: { ru: 'Цвет' }, characteristicValue: { ru: 'Серый' } },
+        { characteristicTitle: { ru: 'Размер' }, characteristicValue: { ru: size } },
+      ] },
+      product: { externalId: '2898275', title: 'Banyo sochiq', raw: productRaw },
+    });
+    const prisma = {
+      shop: { findFirst: vi.fn().mockResolvedValue({ id: 'shop' }) },
+      financialSettings: { findUnique: vi.fn().mockResolvedValue({ taxPercent: 1, marketplaceCommissionFallbackPercent: 0 }) },
+      sku: { findMany: vi.fn().mockResolvedValue([sku('old', 'FAYYOZ-J471-СЕРЫЙ-лицевой', true, '50х90'), sku('live', 'FAYYOZ-J471-СЕРЫЙ-лицево', false, 'Для лица (50 х 85 см)')]) },
+      supplyItem: { findMany: vi.fn().mockResolvedValue([]) },
+      marketplaceExpense: { findMany: vi.fn().mockResolvedValue([]), aggregate: vi.fn().mockResolvedValue({ _sum: { amount: 0 } }) },
+      order: { aggregate: vi.fn().mockResolvedValue({ _sum: { grossRevenue: 0 } }) },
+      orderItem: { findMany: vi.fn().mockResolvedValue([]) },
+    } as any;
+
+    const rows = await new CostsService(prisma).list();
+
+    expect(rows.map(({ id, card, productExternalId, color, size }) => ({ id, card, productExternalId, color, size }))).toEqual([
+      { id: 'live', card: 'J471', productExternalId: '2898275', color: 'Серый', size: 'Для лица (50×85 см)' },
+    ]);
+  });
 });
