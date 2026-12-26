@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advertisingEstimate, advertisingEstimateAt, advertisingRateAt, advertisingRateTimeline, baseAdvertisingCode, boostStateMap, latestAdvertisingRates, parseAdvertisingEffectiveAt, parseAdvertisingPercent, skuAdvertisingPercent, topPromotionPercent } from '../advertising';
+import { advertisingEstimate, advertisingEstimateAt, advertisingRateAt, advertisingRateTimeline, baseAdvertisingCode, boostStateMap, isOtherMarketplaceFee, latestAdvertisingRates, parseAdvertisingEffectiveAt, parseAdvertisingPercent, skuAdvertisingPercent, topPromotionByProduct, topPromotionPercent } from '../advertising';
 
 describe('advertising facts', () => {
   it('parses the rate from Russian and Uzbek Uzum descriptions', () => {
@@ -165,5 +165,62 @@ describe('реклама в оценке себестоимости SKU', () => 
   it('без ставки и без статуса кабинета — неизвестно, 0 не подставляется', () => {
     expect(skuAdvertisingPercent(undefined, false, 4).percent).toBeNull();
     expect(skuAdvertisingPercent(null, true, null).percent).toBeNull();
+  });
+
+  it('ТОП по карточкам: расход кампании делится на выручку её карточки, а не магазина', () => {
+    const top = topPromotionByProduct(
+      [
+        { campaignExternalId: '1', amount: 80_000 }, { campaignExternalId: '1', amount: -8_000 },
+        { campaignExternalId: '2', amount: 20_000 }, { campaignExternalId: '3', amount: 5_000 },
+      ],
+      { '1': 'плед', '2': 'полотенце', '3': 'новинка' },
+      new Map([['плед', 900_000], ['полотенце', 2_000_000], ['без рекламы', 100_000]]),
+    );
+
+    expect(top.percentFor('плед')).toBe(8);
+    expect(top.basisFor('плед')).toEqual({ spend: 72_000, revenue: 900_000, units: null, lowSales: false });
+    expect(top.percentFor('полотенце')).toBe(1);
+    expect(top.percentFor('без рекламы')).toBe(0);
+    // Расход есть, выкупов нет — процент неизвестен, а не 0.
+    expect(top.percentFor('новинка')).toBeNull();
+    expect(top.unknownCampaigns).toEqual([]);
+  });
+
+  it('ТОП по карточкам: у карточки на запуске (выкупов меньше порога) берётся средняя по магазину, а не её шум', () => {
+    const top = topPromotionByProduct(
+      [{ campaignExternalId: '1', amount: 60_000 }, { campaignExternalId: '2', amount: 76_000 }, { campaignExternalId: '3', amount: 14_000 }],
+      { '1': 'полотенце', '2': 'новинка', '3': 'без выкупов' },
+      new Map([['полотенце', 2_900_000], ['новинка', 100_000], ['тихая', 50_000]]),
+      { unitsByProduct: new Map([['полотенце', 40], ['новинка', 2], ['тихая', 1]]) },
+    );
+
+    // 76 000 рекламы на две продажи — это 76 % выручки; на остаток идёт средняя магазина: 150 000 / 3 050 000.
+    expect(top.percentFor('новинка')).toBeCloseTo(4.918, 3);
+    expect(top.basisFor('новинка')).toEqual({ spend: 76_000, revenue: 100_000, units: 2, lowSales: true });
+    // Расход есть, выкупов нет вовсе — тоже средняя, а не «неизвестно».
+    expect(top.percentFor('без выкупов')).toBeCloseTo(4.918, 3);
+    // Мало продаж, но и рекламы нет — это известный ноль.
+    expect(top.percentFor('тихая')).toBe(0);
+    expect(top.basisFor('тихая').lowSales).toBe(false);
+    expect(top.percentFor('полотенце')).toBeCloseTo(60_000 / 2_900_000 * 100, 6);
+  });
+
+  it('ТОП по карточкам: кампания без привязки делится на все карточки и называется', () => {
+    const top = topPromotionByProduct(
+      [{ campaignExternalId: '1', amount: 60_000 }, { campaignExternalId: '99', amount: 30_000 }, { campaignExternalId: null, amount: 0 }],
+      { '1': 'плед' },
+      new Map([['плед', 1_000_000], ['полотенце', 2_000_000]]),
+    );
+
+    expect(top.sharedPercent).toBe(1);
+    expect(top.percentFor('плед')).toBe(7);
+    expect(top.percentFor('полотенце')).toBe(1);
+    expect(top.unknownCampaigns).toEqual(['99']);
+  });
+
+  it('прочие сборы Uzum — всё, кроме рекламы, логистики заказа, сбора за поставку и переноса баланса', () => {
+    expect(['С000003', 'C000007', 'С000004', 'У00015', 'У000050', null].map(isOtherMarketplaceFee)).toEqual([true, true, true, true, true, true]);
+    expect(['У000119', 'return-У000119', 'У000120', 'logistics-volume', 'return-logistics-volume', 'У000101', 'BALANCE_CORRECTION'].map(isOtherMarketplaceFee))
+      .toEqual([false, false, false, false, false, false, false]);
   });
 });

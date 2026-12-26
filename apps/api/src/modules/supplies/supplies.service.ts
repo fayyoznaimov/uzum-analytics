@@ -281,33 +281,32 @@ export class SuppliesService {
     ]);
     const usedExpenses = new Set<string>();
     let matched = 0;
-    for (const supply of supplies) {
-      const raw = supply.raw as any;
-      const acceptedAt = this.date(raw?.dateAccepted);
-      if (!acceptedAt) continue;
-      const candidates = expenses
-        .filter((expense) => !usedExpenses.has(expense.id))
-        .map((expense) => ({ expense, distance: Math.abs(expense.serviceAt.getTime() - acceptedAt.getTime()) }))
-        .filter((row) => row.distance <= 60_000)
-        .sort((a, b) => a.distance - b.distance);
-      const expense = candidates.length === 1 ? candidates[0].expense : null;
-      if (!expense) continue;
-      const marketplaceLogistics = Number(expense.amount);
+    const near = (left: Date, right: Date) => Math.abs(left.getTime() - right.getTime()) <= 60_000;
+    const accepted = supplies.flatMap((supply) => {
+      const acceptedAt = this.date((supply.raw as any)?.dateAccepted);
+      return acceptedAt ? [{ supply, acceptedAt }] : [];
+    });
+    for (const { supply, acceptedAt } of accepted) {
+      // Uzum выставляет сбор за приёмку одной или несколькими строками в ту же секунду (30.11.2026 — две строки
+      // на накладную): складываем все. Раньше бралась только единственная строка, и такие накладные оставались
+      // без доставки, хотя «Профит» этот сбор отдельно не вычитает — он терялся.
+      const candidates = expenses.filter((expense) => !usedExpenses.has(expense.id) && near(expense.serviceAt, acceptedAt));
+      if (!candidates.length) continue;
+      // Те же строки подходят другой накладной, принятой в ту же минуту, — чьи они, не понять.
+      if (accepted.some((other) => other.supply.id !== supply.id && candidates.some((expense) => near(expense.serviceAt, other.acceptedAt)))) continue;
+      const marketplaceLogistics = candidates.reduce((sum, expense) => sum + Number(expense.amount), 0);
       if (!Number.isFinite(marketplaceLogistics) || marketplaceLogistics <= 0) continue;
       const current = Number(supply.logisticsCost);
       const desired = marketplaceLogistics;
       // Preserve a custom manual value. Only zero or this exact API expense may be managed automatically.
       if (current !== 0 && current !== desired) continue;
-      if (current === desired) {
-        usedExpenses.add(expense.id);
-        continue;
-      }
+      for (const expense of candidates) usedExpenses.add(expense.id);
+      if (current === desired) continue;
       await this.syncFboItems(supply.id);
       await this.prisma.supply.update({
         where: { id: supply.id },
         data: { logisticsCost: desired },
       });
-      usedExpenses.add(expense.id);
       matched++;
     }
     if (matched) await this.applyAllocatedLogisticsCosts(shopId);

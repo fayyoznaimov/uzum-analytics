@@ -320,6 +320,75 @@ export function topPromotionPercent(spend: number, revenue: number): number | nu
   return s > 0 ? null : 0;
 }
 
+export type TopPromotionShares = {
+  /** Процент «Буста в ТОП» от выручки карточки; null — расход был, а выкупов не было. */
+  percentFor: (productExternalId: string | null | undefined) => number | null;
+  /** Из чего получен процент карточки: расход её кампаний и её выручка за окно — чтобы на экране было видно, что продаж мало. */
+  basisFor: (productExternalId: string | null | undefined) => { spend: number; revenue: number; units: number | null; lowSales: boolean };
+  /** Расход кампаний, которые не привязаны к карточке: делится на всех процентом выручки магазина. */
+  sharedPercent: number | null;
+  unknownCampaigns: string[];
+};
+
+/** Меньше стольких выкупов карточки за окно — её собственную долю «Буста в ТОП» на остаток не переносим. */
+export const TOP_PROMOTION_MIN_UNITS = 10;
+
+/**
+ * «Буст в ТОП» по карточкам (экран «Себестоимость»): расход кампании относится к карточке, которую она рекламирует,
+ * и делится на выручку этой же карточки за то же окно. До 26.12.2026 весь расход магазина делился на всю выручку,
+ * и у каждой карточки стоял один процент, хотя кампании тратят по-разному: у новинок доля рекламы в разы выше, чем
+ * у старых карточек, и их прибыль на штуку выглядела лучше настоящей. Кампания, которой нет в списке привязок,
+ * по-прежнему делится на всех (sharedPercent) и называется в unknownCampaigns. Карточка с рекламой, но с выкупами
+ * меньше порога (запуск) получает среднюю долю магазина и флаг lowSales: расход на пару продаж — шум, а не ставка.
+ */
+export function topPromotionByProduct(
+  spendByCampaign: Array<{ campaignExternalId: string | null | undefined; amount: number }>,
+  campaignProduct: Record<string, string>,
+  revenueByProduct: Map<string, number>,
+  options: { unitsByProduct?: Map<string, number>; minUnits?: number } = {},
+): TopPromotionShares {
+  const spend = new Map<string, number>();
+  const unknown = new Set<string>();
+  let shared = 0;
+  for (const row of spendByCampaign) {
+    const amount = Number.isFinite(row.amount) ? row.amount : 0;
+    const campaign = String(row.campaignExternalId ?? '').trim();
+    const product = campaignProduct[campaign];
+    if (!product) { shared += amount; if (campaign && amount > 0) unknown.add(campaign); continue; }
+    spend.set(product, (spend.get(product) ?? 0) + amount);
+  }
+  const totalRevenue = [...revenueByProduct.values()].reduce((sum, value) => sum + (Number.isFinite(value) ? Math.max(0, value) : 0), 0);
+  const sharedPercent = topPromotionPercent(shared, totalRevenue);
+  // Карточка на запуске: реклама уже идёт, а выкупов единицы. Её собственная доля — шум (расход на две продажи),
+  // и на весь остаток её не переносим: берём среднюю по магазину и говорим об этом (lowSales).
+  const shopPercent = topPromotionPercent([...spend.values()].reduce((sum, value) => sum + value, shared), totalRevenue);
+  const minUnits = options.minUnits ?? TOP_PROMOTION_MIN_UNITS;
+  const unitsOf = (id: string) => (options.unitsByProduct ? options.unitsByProduct.get(id) ?? 0 : null);
+  const lowSales = (id: string) => { const units = unitsOf(id); return units !== null && units < minUnits && (spend.get(id) ?? 0) > 0; };
+  return {
+    sharedPercent,
+    unknownCampaigns: [...unknown].sort(),
+    basisFor: (productExternalId) => { const id = String(productExternalId ?? '').trim(); return { spend: spend.get(id) ?? 0, revenue: revenueByProduct.get(id) ?? 0, units: unitsOf(id), lowSales: lowSales(id) }; },
+    percentFor: (productExternalId) => {
+      const id = String(productExternalId ?? '').trim();
+      if (lowSales(id)) return shopPercent;
+      const own = topPromotionPercent(spend.get(id) ?? 0, revenueByProduct.get(id) ?? 0);
+      return own === null || sharedPercent === null ? null : own + sharedPercent;
+    },
+  };
+}
+
+/**
+ * Прочие сборы Uzum из журнала расходов — хранение, штрафы приёмки, обработка, закрепление отзыва: всё, что не реклама,
+ * не логистика заказа (она уже в выплате) и не сбор за поставку У000101 (он уходит в «доставку поставки»).
+ * Те же правила, по которым «Профит» собирает строку «прочие сборы» (DashboardService.overview).
+ */
+export function isOtherMarketplaceFee(code: unknown): boolean {
+  const base = baseAdvertisingCode(code);
+  if (base === ORDER_BOOST_CODE || base === TOP_PROMOTION_CODE) return false;
+  return !/^logistics-/.test(base) && base !== 'У000101' && base !== 'BALANCE_CORRECTION';
+}
+
 export type SkuAdvertisingPercent = {
   /** Итоговый процент рекламы от цены; null — неизвестен, прибыль SKU не считается. */
   percent: number | null;
@@ -334,7 +403,7 @@ export type SkuAdvertisingPercent = {
  * наблюдённая ставка товара; если ставки нет, а статус кабинета свежий и не ACTIVE (владелец
  * 09.11.2026: «я их отключил — если есть списание, показывать, если нет — не считать»), это
  * известный 0, а не «нет ставки». Без ставки и без статуса процент неизвестен, 0 не подставляется.
- * Плюс «Буст в ТОП» средним процентом магазина (`topPromotionPercent`). До 08.12.2026 экран
+ * Плюс «Буст в ТОП» процентом выручки карточки (`topPromotionByProduct`). До 08.12.2026 экран
  * брал только «Буст заказов» и при выключенном бусте не считал прибыль ни у одного SKU (224 из 224).
  */
 export function skuAdvertisingPercent(orderBoostRate: number | null | undefined, boostOff: boolean, topPercent: number | null): SkuAdvertisingPercent {

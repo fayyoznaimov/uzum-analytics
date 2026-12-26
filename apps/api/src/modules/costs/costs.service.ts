@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
-import { boostKnownOff, latestAdvertisingRates, skuAdvertisingPercent, TOP_PROMOTION_CODE, topPromotionPercent } from '../../common/advertising';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { AD_CAMPAIGN_PRODUCT } from '../../common/ad-ladder-plan';
+import { baseAdvertisingCode, boostKnownOff, isOtherMarketplaceFee, latestAdvertisingRates, skuAdvertisingPercent, TOP_PROMOTION_CODE, topPromotionByProduct, topPromotionPercent } from '../../common/advertising';
 import { loadBoostState } from '../../common/boost-state';
 import { tashkentKey } from '../../common/period';
 import { PrismaService } from '../../common/prisma.service';
@@ -10,6 +11,8 @@ import { uzumPhoto } from '../../common/uzum-photo';
 
 @Injectable()
 export class CostsService {
+  private readonly logger = new Logger(CostsService.name);
+
   constructor(private prisma: PrismaService) {}
 
   private async activeShop() {
@@ -53,22 +56,44 @@ export class CostsService {
     });
     const boostState = await loadBoostState(this.prisma);
     const advertisingRates = latestAdvertisingRates(recentBoostExpenses, { boostState });
-    // «Буст в ТОП» — средний % выручки магазина за 28 полных дней до вчерашнего (вчерашний расход
-    // Uzum публикует только наутро), так же его делит «Профит».
+    // Окно — 28 полных дней до вчерашнего (вчерашний расход Uzum публикует только наутро). «Буст в ТОП» —
+    // расход кампании к выручке её карточки; хранение, штрафы и прочие сборы Uzum — к выручке магазина.
     const dayStart = (offset: number) => new Date(`${tashkentKey(new Date(Date.now() + offset * 86_400_000))}T00:00:00+05:00`);
     const topFrom = dayStart(-29);
     const topTo = dayStart(-1);
-    const [topSpend, topRevenue] = await Promise.all([
-      this.prisma.marketplaceExpense.aggregate({
-        where: { shopId: shop.id, code: { in: [TOP_PROMOTION_CODE, `return-${TOP_PROMOTION_CODE}`] }, serviceAt: { gte: topFrom, lt: topTo } },
-        _sum: { amount: true },
+    const [windowExpenses, windowSales] = await Promise.all([
+      this.prisma.marketplaceExpense.findMany({
+        where: { shopId: shop.id, serviceAt: { gte: topFrom, lt: topTo } },
+        select: { code: true, amount: true, campaignExternalId: true },
       }),
-      this.prisma.order.aggregate({
-        where: { shopId: shop.id, issuedAt: { gte: topFrom, lt: topTo }, state: { not: 'CANCELED' }, payout: { gt: 0 } },
-        _sum: { grossRevenue: true },
+      this.prisma.orderItem.findMany({
+        where: { order: { shopId: shop.id, issuedAt: { gte: topFrom, lt: topTo }, state: { not: 'CANCELED' }, payout: { gt: 0 } } },
+        select: { amount: true, quantity: true, returns: true, marketplaceProductId: true, sku: { select: { product: { select: { externalId: true } } } } },
       }),
     ]);
-    const topPercent = topPromotionPercent(Number(topSpend._sum.amount ?? 0), Number(topRevenue._sum.grossRevenue ?? 0));
+    const revenueByProduct = new Map<string, number>();
+    const unitsByProduct = new Map<string, number>();
+    let shopRevenue = 0;
+    for (const item of windowSales) {
+      const amount = Number(item.amount);
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      const product = String(item.sku?.product?.externalId ?? item.marketplaceProductId ?? '');
+      revenueByProduct.set(product, (revenueByProduct.get(product) ?? 0) + amount);
+      unitsByProduct.set(product, (unitsByProduct.get(product) ?? 0) + Math.max(0, Number(item.quantity || 0) - Number(item.returns || 0)));
+      shopRevenue += amount;
+    }
+    const expenseAmount = (row: { amount: unknown }) => { const amount = Number(row.amount); return Number.isFinite(amount) ? amount : 0; };
+    const top = topPromotionByProduct(
+      windowExpenses.filter((row) => baseAdvertisingCode(row.code) === TOP_PROMOTION_CODE).map((row) => ({ campaignExternalId: row.campaignExternalId, amount: expenseAmount(row) })),
+      AD_CAMPAIGN_PRODUCT,
+      revenueByProduct,
+      { unitsByProduct },
+    );
+    if (top.unknownCampaigns.length) this.logger.warn(`Кампании «Буста в ТОП» без привязки к карточке (AD_CAMPAIGN_PRODUCT): ${top.unknownCampaigns.join(', ')} — расход разделён на все карточки`);
+    const marketplaceFeesPercent = topPromotionPercent(
+      windowExpenses.filter((row) => isOtherMarketplaceFee(row.code)).reduce((sum, row) => sum + expenseAmount(row), 0),
+      shopRevenue,
+    );
     const supplyAllocation = new Map<string, { amount: number; units: number }>();
     for (const item of supplyItems) {
       if (!item.skuId) continue;
@@ -80,22 +105,34 @@ export class CostsService {
       current.units += units;
       supplyAllocation.set(item.skuId, current);
     }
+    // Продажи за год, только нужные поля: до 26.12.2026 брались 5000 последних строк с полным заказом,
+    // и SKU с давними продажами оставался без выплаты.
     const orderItems = await this.prisma.orderItem.findMany({
-      where: { skuId: { in: rows.map((sku) => sku.id) }, order: { payoutReported: true, state: { not: 'CANCELED' } } },
-      include: { order: true },
-      orderBy: { order: { dateIssued: 'desc' } },
-      take: 5000,
+      where: { skuId: { in: rows.map((sku) => sku.id) }, order: { payoutReported: true, state: { not: 'CANCELED' }, dateIssued: { gte: new Date(Date.now() - 365 * 86_400_000) } } },
+      select: { skuId: true, quantity: true, amount: true, returns: true, order: { select: { dateIssued: true, grossRevenue: true, payout: true, logistics: true, logisticsReported: true, returnedUnits: true } } },
+      // Порядок закреплён: из двух продаж одного дня всегда берётся одна и та же.
+      orderBy: [{ order: { dateIssued: 'desc' } }, { id: 'desc' }],
     });
-    const payoutBySku = new Map<string, SkuPayoutObservation[]>();
+    // Цвета одной карточки и одного размера: комиссия и логистика Uzum у них одинаковые, поэтому SKU
+    // без своих продаж берёт логистику у соседа.
+    const sizeGroup = (sku: (typeof rows)[number]): string => `${sku.productId ?? sku.product.externalId}|${sku.size || skuTraits(sku.raw).size || ''}`;
+    const groupBySku = new Map<string, string>(rows.map((sku): [string, string] => [sku.id, sizeGroup(sku)]));
+    const payoutByGroup = new Map<string, Array<SkuPayoutObservation & { skuId: string }>>();
     for (const item of orderItems) {
       if (!item.skuId || !item.quantity) continue;
+      const group = groupBySku.get(item.skuId);
+      if (!group) continue;
       const orderGross = Number(item.order.grossRevenue);
       const orderPayout = Number(item.order.payout);
       const itemGross = Number(item.amount);
       if (orderGross <= 0 || orderPayout <= 0 || orderPayout > orderGross || itemGross <= 0) continue;
-      const current = payoutBySku.get(item.skuId) || [];
-      current.push({ issuedAt: item.order.dateIssued, itemGross, orderGross, orderPayout, quantity: item.quantity });
-      payoutBySku.set(item.skuId, current);
+      const current = payoutByGroup.get(group) || [];
+      current.push({
+        skuId: item.skuId, issuedAt: item.order.dateIssued, itemGross, orderGross, orderPayout, quantity: item.quantity,
+        returnedUnits: Math.min(item.quantity, Math.max(0, Number(item.returns) || 0, Number(item.order.returnedUnits) || 0)),
+        orderLogistics: item.order.logisticsReported ? Number(item.order.logistics) : null,
+      });
+      payoutByGroup.set(group, current);
     }
     return rows.map((sku) => {
       const traits = skuTraits(sku.raw);
@@ -107,16 +144,23 @@ export class CostsService {
       const additionalCost = Number(sku.costs[0]?.additionalCost || 0);
       const taxEstimate = price * taxPercent / 100;
       const advertisingRate = advertisingRates.get(sku.product.externalId);
-      const advertising = skuAdvertisingPercent(advertisingRate?.percent, boostKnownOff(sku.product.externalId, boostState), topPercent);
+      const advertising = skuAdvertisingPercent(advertisingRate?.percent, boostKnownOff(sku.product.externalId, boostState), top.percentFor(sku.product.externalId));
       // Имя поля прежнее, для экрана: «процент рекламы известен».
       const orderBoostEnabled = advertising.percent !== null;
+      const topBasis = top.basisFor(sku.product.externalId);
       const advertisingEstimate = advertising.percent === null ? null : price * advertising.percent / 100;
+      const marketplaceFeesEstimate = marketplaceFeesPercent === null ? null : price * marketplaceFeesPercent / 100;
       const marketplaceCommissionEstimate = 0;
-      const payout = selectCurrentSkuPayout(price, payoutBySku.get(sku.id) || [], marketplaceCommissionFallbackPercent);
+      const payout = selectCurrentSkuPayout(
+        price,
+        (payoutByGroup.get(groupBySku.get(sku.id) ?? '') || []).map((row) => ({ ...row, sibling: row.skuId !== sku.id })),
+        marketplaceCommissionFallbackPercent,
+        { commissionPercent: Number((sku.raw as any)?.commission) },
+      );
       const sellerPayout = payout.amount;
-      const fullCostEstimate = advertisingEstimate === null
+      const fullCostEstimate = advertisingEstimate === null || marketplaceFeesEstimate === null
         ? null
-        : cost + packagingCost + warehouseLogisticsCost + additionalCost + taxEstimate + advertisingEstimate;
+        : cost + packagingCost + warehouseLogisticsCost + additionalCost + taxEstimate + advertisingEstimate + marketplaceFeesEstimate;
       return {
         id: sku.id,
         externalId: sku.externalId,
@@ -143,15 +187,27 @@ export class CostsService {
         advertisingPercent: advertising.percent,
         orderBoostPercent: advertising.orderBoost,
         topPromotionPercent: advertising.top,
+        // Основание процента ТОП: расход кампаний карточки и её выручка за 28 дней.
+        topPromotionSpend: topBasis.spend,
+        topPromotionRevenue: topBasis.revenue,
+        topPromotionUnits: topBasis.units,
+        // Продаж карточки мало — взята средняя доля по магазину, не её собственная.
+        topPromotionLowSales: topBasis.lowSales,
         advertisingObservedAt: advertisingRate?.observedAt ?? null,
         advertisingSource: advertising.source,
         orderBoostEnabled,
+        // Хранение, штрафы приёмки и прочие сборы Uzum: средний % выручки магазина за 28 дней, как строка «прочие сборы» в «Профите».
+        marketplaceFeesPercent,
+        marketplaceFeesEstimate,
         marketplaceCommissionEstimate,
         sellerPayout,
         sellerPayoutTotal: sellerPayout * Math.max(0, sku.stock),
         sellerPayoutSource: payout.source,
         sellerPayoutSourcePrice: payout.sourcePrice,
         sellerPayoutSourceIssuedAt: payout.sourceIssuedAt,
+        sellerPayoutCommissionPercent: payout.commissionPercent,
+        sellerPayoutLogistics: payout.logistics,
+        sellerPayoutFromSibling: payout.fromSibling,
         logisticsFromSupplies: Boolean(allocated?.units),
         fullCostEstimate,
         marginEstimate: fullCostEstimate === null ? null : sellerPayout - fullCostEstimate,

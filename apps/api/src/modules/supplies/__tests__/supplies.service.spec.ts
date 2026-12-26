@@ -161,6 +161,36 @@ describe('safe supply synchronization', () => {
     expect(applyAllocated).toHaveBeenCalledWith('shop');
   });
 
+  it('сбор за приёмку двумя строками в одну секунду складывается; строки, подходящие двум накладным, не трогаются', async () => {
+    const at = (time: string) => new Date(`2026-11-30T${time}Z`);
+    const prisma: any = {
+      supply: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'две строки', raw: { dateAccepted: at('18:43:51').toISOString() }, logisticsCost: 0 },
+          // Две накладные приняты в одну минуту, рядом три строки сбора — чьи они, не понять.
+          { id: 'спорная 1', raw: { dateAccepted: at('07:18:06').toISOString() }, logisticsCost: 0 },
+          { id: 'спорная 2', raw: { dateAccepted: at('07:18:20').toISOString() }, logisticsCost: 0 },
+          // Владелец вписал сумму сам (сбор Uzum + своя машина) — её не заменяем.
+          { id: 'ручная', raw: { dateAccepted: at('12:00:00').toISOString() }, logisticsCost: 285_000 },
+        ]),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      marketplaceExpense: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'a1', amount: 85_000, serviceAt: at('18:43:53') }, { id: 'a2', amount: 170_000, serviceAt: at('18:43:53') },
+          { id: 'b1', amount: 85_000, serviceAt: at('07:18:08') }, { id: 'b2', amount: 170_000, serviceAt: at('07:18:08') }, { id: 'b3', amount: 85_000, serviceAt: at('07:18:22') },
+          { id: 'c1', amount: 85_000, serviceAt: at('12:00:02') }, { id: 'c2', amount: 100_000, serviceAt: at('12:00:02') },
+        ]),
+      },
+    };
+    const service = new SuppliesService(prisma, {} as any, {} as any);
+    vi.spyOn(service as any, 'syncFboItems').mockResolvedValue(undefined);
+    vi.spyOn(service as any, 'applyAllocatedLogisticsCosts').mockResolvedValue(undefined);
+
+    await expect((service as any).autoFillLogisticsCosts('shop')).resolves.toBe(1);
+    expect(prisma.supply.update.mock.calls).toEqual([[{ where: { id: 'две строки' }, data: { logisticsCost: 255_000 } }]]);
+  });
+
   it('does not invent logistics when no marketplace expense can be matched', async () => {
     const prisma: any = {
       supply: {

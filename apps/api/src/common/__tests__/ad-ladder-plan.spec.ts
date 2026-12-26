@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeQuery } from '../ad-bot';
 import { AD_LADDER_DEFAULTS } from '../ad-ladder';
-import { AD_LADDER_CAP_TESTS, AD_LADDER_DEFAULT_CAMPAIGNS, AD_LADDER_FOCUS, AD_LADDER_HOLD_TOP, AD_LADDER_LAUNCH_UNTIL, AD_LADDER_NARROW, AD_LADDER_ORGANIC, AD_LADDER_YIELD, LADDER_CAMPAIGN_LABELS } from '../ad-ladder-plan';
+import { AD_CAMPAIGN_PRODUCT, AD_LADDER_CAP_TESTS, AD_LADDER_DEFAULT_CAMPAIGNS, AD_LADDER_FOCUS, AD_LADDER_HOLD_TOP, AD_LADDER_LAUNCH_UNTIL, AD_LADDER_NARROW, AD_LADDER_ORGANIC, AD_LADDER_YIELD, LADDER_CAMPAIGN_LABELS } from '../ad-ladder-plan';
 
 /**
  * Проверка плана рекламы (common/ad-ladder-plan.ts) — только что записи целы: даты настоящие, кампании известны,
@@ -30,6 +30,8 @@ describe('план рекламы лестницы', () => {
     expect([...new Set(used.filter((id) => !known.has(id)))]).toEqual([]);
     expect(AD_LADDER_DEFAULT_CAMPAIGNS.filter((id) => !LADDER_CAMPAIGN_LABELS[id])).toEqual([]);
     expect(AD_LADDER_DEFAULT_CAMPAIGNS.every((id) => /^\d+$/.test(id))).toBe(true);
+    // У каждой кампании записана её карточка — иначе «Себестоимость» разделит её расход на весь магазин.
+    expect(AD_LADDER_DEFAULT_CAMPAIGNS.filter((id) => !/^\d+$/.test(AD_CAMPAIGN_PRODUCT[id] ?? ''))).toEqual([]);
   });
 
   it('повторов нет: кампании, узкие ключи карточки, тесты потолков, органика', () => {
