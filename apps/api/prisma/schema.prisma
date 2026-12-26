@@ -220,6 +220,8 @@ model Sku {
   productId        String
   sellerSku        String?
   barcode          String?
+  /// Код номенклатуры в 1С; у комплекта — коды через « + ». Заполняет scripts/set-1c-codes.ts.
+  code1c           String?
   color            String?
   size             String?
   price            Decimal?          @db.Decimal(18, 2)

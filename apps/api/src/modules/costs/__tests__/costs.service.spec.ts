@@ -57,11 +57,11 @@ describe('CostsService advertising rates', () => {
     expect({ percent: row.advertisingPercent, amount: row.advertisingEstimate, source: row.advertisingSource, known: row.marginEstimateKnown }).toEqual({ percent: 4, amount: 4_000, source: 'BOOST_OFF', known: true });
   });
 
-  it('архивные SKU не показывает, живым даёт карточку, цвет и размер', async () => {
-    const productRaw = { status: { value: 'IN_STOCK' }, skuList: [{ skuId: 'live' }, { skuId: 'old' }] };
+  it('архивные SKU не показывает, живым даёт карточку, цвет, размер, фото и код 1С', async () => {
+    const productRaw = { previewImg: 'https://images.uzum.uz/card1/t_product_80_low.jpg', status: { value: 'IN_STOCK' }, skuList: [{ skuId: 'live' }, { skuId: 'old' }] };
     const sku = (id: string, sellerSku: string, archived: boolean, size: string) => ({
       id, externalId: id, sellerSku, barcode: null, color: null, size: null, stock: 0, price: 50_000, costs: [],
-      raw: { archived, characteristicsList: [
+      code1c: '101', raw: { archived, previewImage: 'https://images.uzum.uz/grey1', characteristicsList: [
         { characteristicTitle: { ru: 'Цвет' }, characteristicValue: { ru: 'Серый' } },
         { characteristicTitle: { ru: 'Размер' }, characteristicValue: { ru: size } },
       ] },
@@ -79,8 +79,8 @@ describe('CostsService advertising rates', () => {
 
     const rows = await new CostsService(prisma).list();
 
-    expect(rows.map(({ id, card, productExternalId, color, size }) => ({ id, card, productExternalId, color, size }))).toEqual([
-      { id: 'live', card: 'J471', productExternalId: '2898275', color: 'Серый', size: 'Для лица (50×85 см)' },
+    expect(rows.map(({ id, card, productExternalId, color, size, photo, cardPhoto, code1c }) => ({ id, card, productExternalId, color, size, photo, cardPhoto, code1c }))).toEqual([
+      { id: 'live', card: 'J471', productExternalId: '2898275', color: 'Серый', size: 'Для лица (50×85 см)', photo: 'https://images.uzum.uz/grey1/t_product_240_low.jpg', cardPhoto: 'https://images.uzum.uz/card1/t_product_240_low.jpg', code1c: '101' },
     ]);
   });
 });

@@ -6,6 +6,7 @@ import { PrismaService } from '../../common/prisma.service';
 import { isArchivedSku } from '../../common/sku-archive';
 import { selectCurrentSkuPayout, SkuPayoutObservation } from '../../common/sku-payout';
 import { cardName, skuTraits } from '../../common/stock-where';
+import { uzumPhoto } from '../../common/uzum-photo';
 
 @Injectable()
 export class CostsService {
@@ -28,6 +29,7 @@ export class CostsService {
         ...(search ? { OR: [
           { sellerSku: { contains: search, mode: 'insensitive' as const } },
           { barcode: { contains: search, mode: 'insensitive' as const } },
+          { code1c: { contains: search } },
           { product: { title: { contains: search, mode: 'insensitive' as const } } },
         ] } : {}),
       },
@@ -124,6 +126,10 @@ export class CostsService {
         // Экран собирает SKU по карточкам: ключ — ID карточки, имя — как её называет владелец.
         productExternalId: sku.product.externalId,
         card: cardName(sku.sellerSku ?? ''),
+        // Главное фото цвета и фото карточки; код — номенклатура 1С фабрики.
+        photo: uzumPhoto((sku.raw as any)?.previewImage),
+        cardPhoto: uzumPhoto((sku.product.raw as any)?.previewImg ?? (sku.product.raw as any)?.image),
+        code1c: sku.code1c ?? null,
         color: sku.color || traits.color,
         size: sku.size || traits.size,
         stock: sku.stock,
