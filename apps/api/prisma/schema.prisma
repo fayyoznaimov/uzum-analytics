@@ -222,6 +222,9 @@ model Sku {
   barcode          String?
   /// Код номенклатуры в 1С; у комплекта — коды через « + ». Заполняет scripts/set-1c-codes.ts.
   code1c           String?
+  /// Товар компании из «Долга поставщику» (SupplierItem.code): себестоимость SKU = его цена в $ × курс последней
+  /// оплаты (common/cost-binding.ts). null — себестоимость введена вручную в сумах.
+  supplierItemCode Int?
   color            String?
   size             String?
   price            Decimal?          @db.Decimal(18, 2)

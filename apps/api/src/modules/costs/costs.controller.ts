@@ -10,6 +10,8 @@ class CostItemDto {
   @IsOptional() @IsNumber() @Min(0) packagingCost?: number;
   @IsOptional() @IsNumber() @Min(0) warehouseLogisticsCost?: number;
   @IsOptional() @IsNumber() @Min(0) additionalCost?: number;
+  /** Код товара компании: себестоимость = его цена в $ × курс последней оплаты; null — снять привязку. */
+  @IsOptional() @IsInt() @Min(1) supplierItemCode?: number | null;
 }
 class SaveCostsDto { @IsArray() @ValidateNested({ each: true }) @Type(() => CostItemDto) items!: CostItemDto[]; }
 class FinancialSettingsDto {
@@ -27,6 +29,7 @@ export class CostsController {
   constructor(private service: CostsService) {}
   @Get() list(@Query('search') search?: string) { return this.service.list(search); }
   @Get('settings') settings() { return this.service.getSettings(); }
+  @Get('binding') binding() { return this.service.binding(); }
   @Post('settings') saveSettings(@Body() dto: FinancialSettingsDto) { return this.service.saveSettings(dto); }
   @Post('bulk') save(@Body() dto: SaveCostsDto) { return this.service.saveBulk(dto.items); }
 }

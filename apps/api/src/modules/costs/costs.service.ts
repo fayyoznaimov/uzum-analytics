@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { AD_CAMPAIGN_PRODUCT } from '../../common/ad-ladder-plan';
 import { baseAdvertisingCode, boostKnownOff, isOtherMarketplaceFee, latestAdvertisingRates, skuAdvertisingPercent, TOP_PROMOTION_CODE, topPromotionByProduct, topPromotionPercent } from '../../common/advertising';
 import { loadBoostState } from '../../common/boost-state';
+import { boundCostAmount, boundCostChanges, latestPaymentRate } from '../../common/cost-binding';
 import { tashkentKey } from '../../common/period';
 import { PrismaService } from '../../common/prisma.service';
 import { isArchivedSku } from '../../common/sku-archive';
@@ -202,6 +203,8 @@ export class CostsService {
         marketplaceCommissionEstimate,
         sellerPayout,
         sellerPayoutTotal: sellerPayout * Math.max(0, sku.stock),
+        // Товар компании, от цены которого в $ считается себестоимость (null — сумма введена вручную).
+        supplierItemCode: sku.supplierItemCode ?? null,
         sellerPayoutSource: payout.source,
         sellerPayoutSourcePrice: payout.sourcePrice,
         sellerPayoutSourceIssuedAt: payout.sourceIssuedAt,
@@ -255,15 +258,90 @@ export class CostsService {
     };
   }
 
-  async saveBulk(items: { skuId: string; amount: number; packagingCost?: number; warehouseLogisticsCost?: number; additionalCost?: number }[]) {
+  /** Курс последней оплаты компании и её товары с ценой в $ — к ним привязывается себестоимость SKU. */
+  async binding() {
+    const shop = await this.activeShop();
+    const [entries, items] = await Promise.all([
+      this.prisma.supplierEntry.findMany({ where: { shopId: shop.id, type: 'PAYMENT' }, select: { type: true, day: true, rate: true, createdAt: true } }),
+      this.prisma.supplierItem.findMany({ where: { shopId: shop.id, priceUsd: { gt: 0 } }, select: { code: true, title: true, priceUsd: true }, orderBy: { code: 'asc' } }),
+    ]);
+    const rate = latestPaymentRate(entries);
+    return { rate: rate?.rate ?? null, day: rate?.day ?? null, items: items.map((item) => ({ code: item.code, title: item.title, priceUsd: Number(item.priceUsd) })) };
+  }
+
+  /**
+   * Что изменится у привязанных SKU при текущих ценах компании и курсе. `links` — привязки, которые ещё не записаны
+   * (предпросмотр в scripts/bind-costs.ts).
+   */
+  async boundCostPlan(links?: Map<string, number | null>) {
+    const shop = await this.activeShop();
+    const binding = await this.binding();
+    const skus = await this.prisma.sku.findMany({
+      where: { product: { shopId: shop.id }, ...(links?.size ? { OR: [{ supplierItemCode: { not: null } }, { id: { in: [...links.keys()] } }] } : { supplierItemCode: { not: null } }) },
+      select: { id: true, sellerSku: true, supplierItemCode: true, costs: { where: { validTo: null }, orderBy: { validFrom: 'desc' }, take: 1 } },
+    });
+    type OpenCost = { amount: unknown; packagingCost: unknown; warehouseLogisticsCost: unknown; additionalCost: unknown } | null;
+    const open = new Map<string, OpenCost>(skus.map((sku): [string, OpenCost] => [sku.id, sku.costs[0] ?? null]));
+    const names = new Map<string, string | null>(skus.map((sku): [string, string | null] => [sku.id, sku.sellerSku]));
+    const changes = boundCostChanges(
+      skus.map((sku) => ({ skuId: sku.id, supplierItemCode: links?.has(sku.id) ? links.get(sku.id) : sku.supplierItemCode, amount: open.get(sku.id) ? Number(open.get(sku.id)!.amount) : null })),
+      new Map(binding.items.map((item) => [item.code, item.priceUsd])),
+      binding.rate,
+    ).map((change) => ({ ...change, sellerSku: names.get(change.skuId) ?? null }));
+    return { rate: binding.rate, day: binding.day, bound: skus.length, changes, open };
+  }
+
+  /**
+   * Переписывает себестоимость привязанных SKU: цена компании в $ × курс последней оплаты. Вызывается после каждой
+   * правки «Долга поставщику» (оплата с новым курсом, новая цена товара) и после смены привязки. Упаковка и доп.
+   * расходы SKU переносятся как есть.
+   */
+  async applyBoundCosts() {
+    const plan = await this.boundCostPlan();
+    if (plan.changes.length) {
+      const now = new Date();
+      await this.prisma.$transaction(async (tx) => {
+        for (const change of plan.changes) {
+          const previous = plan.open.get(change.skuId);
+          await tx.skuCost.updateMany({ where: { skuId: change.skuId, validTo: null }, data: { validTo: now } });
+          await tx.skuCost.create({
+            data: {
+              skuId: change.skuId,
+              amount: change.to,
+              packagingCost: Number(previous?.packagingCost ?? 0),
+              warehouseLogisticsCost: Number(previous?.warehouseLogisticsCost ?? 0),
+              additionalCost: Number(previous?.additionalCost ?? 0),
+              validFrom: now,
+              createdBy: 'usd-rate',
+            },
+          });
+        }
+      }, { timeout: 60_000 });
+      this.logger.log(`Себестоимость по курсу ${plan.rate} (оплата ${plan.day}): переписано ${plan.changes.length} SKU из ${plan.bound} привязанных`);
+    }
+    return { rate: plan.rate, day: plan.day, bound: plan.bound, changes: plan.changes };
+  }
+
+  async saveBulk(items: { skuId: string; amount: number; packagingCost?: number; warehouseLogisticsCost?: number; additionalCost?: number; supplierItemCode?: number | null }[]) {
     const now = new Date();
+    // Привязка к товару компании: сумма берётся из его цены в $ и курса, присланная вручную не используется.
+    const binding = await this.binding();
+    const priceUsd = new Map(binding.items.map((item) => [item.code, item.priceUsd]));
+    for (const item of items) {
+      if (item.supplierItemCode !== undefined && item.supplierItemCode !== null && !priceUsd.has(item.supplierItemCode)) throw new BadRequestException(`Товара компании с кодом ${item.supplierItemCode} и ценой в $ нет в «Долге поставщику»`);
+    }
+    const current = await this.prisma.sku.findMany({ where: { id: { in: items.map((item) => item.skuId) } }, select: { id: true, supplierItemCode: true } });
+    const currentCode = new Map(current.map((sku) => [sku.id, sku.supplierItemCode ?? null]));
     await this.prisma.$transaction(async (tx) => {
       for (const item of items) {
+        const code = item.supplierItemCode !== undefined ? item.supplierItemCode : currentCode.get(item.skuId) ?? null;
+        if (item.supplierItemCode !== undefined) await tx.sku.update({ where: { id: item.skuId }, data: { supplierItemCode: item.supplierItemCode } });
+        const bound = code === null ? null : boundCostAmount(priceUsd.get(code), binding.rate);
         await tx.skuCost.updateMany({ where: { skuId: item.skuId, validTo: null }, data: { validTo: now } });
         await tx.skuCost.create({
           data: {
             skuId: item.skuId,
-            amount: item.amount,
+            amount: bound ?? item.amount,
             packagingCost: item.packagingCost || 0,
             warehouseLogisticsCost: item.warehouseLogisticsCost || 0,
             additionalCost: item.additionalCost || 0,

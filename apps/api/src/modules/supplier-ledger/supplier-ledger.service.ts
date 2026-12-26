@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma.service';
+import { CostsService } from '../costs/costs.service';
 import { DEFAULT_SUPPLIER_RATE, nextSupplierCode, parseSupplierWorkbook, paymentUsd, receiptUsd, roundUsd, sameSupplierTitle, summarizeSupplierLedger, SupplierEntryLike, SupplierEntryType } from '../../common/supplier-ledger';
 
 export type SupplierEntryInput = { day: string; type: SupplierEntryType; code?: number; quantity?: number; amountUzs?: number; rate?: number; amountUsd?: number; comment?: string };
@@ -9,7 +10,17 @@ const n = (value: unknown) => (value === null || value === undefined ? null : Nu
 
 @Injectable()
 export class SupplierLedgerService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(SupplierLedgerService.name);
+
+  constructor(private readonly prisma: PrismaService, private readonly costs: CostsService) {}
+
+  /**
+   * Себестоимость привязанных SKU = цена компании в $ × курс последней оплаты, поэтому после любой правки журнала
+   * или номенклатуры она пересчитывается. Ошибка пересчёта запись в журнале не отменяет — уходит в лог.
+   */
+  private async recalcCosts() {
+    try { await this.costs.applyBoundCosts(); } catch (error: any) { this.logger.warn(`Себестоимость по курсу не пересчитана: ${error?.message || error}`); }
+  }
 
   private async activeShop() {
     const shop = await this.prisma.shop.findFirst({ where: { isActive: true } });
@@ -53,6 +64,7 @@ export class SupplierLedgerService {
     }
     const data = { title, priceUsd: input.priceUsd ?? null, ...(input.priceUzs !== undefined ? { priceUzs: input.priceUzs } : {}) };
     await this.prisma.supplierItem.upsert({ where: { shopId_code: { shopId: shop.id, code } }, create: { shopId: shop.id, code, priceUzs: 0, ...data }, update: data });
+    await this.recalcCosts();
     return this.overview();
   }
 
@@ -88,6 +100,7 @@ export class SupplierLedgerService {
       throw new BadRequestException('Неизвестный тип записи');
     });
     await this.prisma.$transaction(rows.map((data) => this.prisma.supplierEntry.create({ data })));
+    if (rows.some((row) => row.type === 'PAYMENT')) await this.recalcCosts();
     return this.overview();
   }
 
@@ -96,6 +109,7 @@ export class SupplierLedgerService {
     const entry = await this.prisma.supplierEntry.findFirst({ where: { id, shopId: shop.id } });
     if (!entry) throw new NotFoundException('Запись не найдена');
     await this.prisma.supplierEntry.delete({ where: { id } });
+    if (entry.type === 'PAYMENT') await this.recalcCosts();
     return this.overview();
   }
 
@@ -118,6 +132,7 @@ export class SupplierLedgerService {
       await tx.supplierEntry.deleteMany({ where: { shopId: shop.id, source: 'excel' } });
       await tx.supplierEntry.createMany({ data: parsed.entries.map(({ code, ...entry }) => ({ ...entry, shopId: shop.id, itemId: code === null ? null : idByCode.get(code) ?? null, source: 'excel' })) });
     });
+    await this.recalcCosts();
     return {
       ...(await this.overview()),
       imported: { sheet: parsed.ledgerSheet, items: parsed.items.length, receipts: parsed.entries.filter((entry) => entry.type === 'RECEIPT').length, payments: parsed.entries.filter((entry) => entry.type === 'PAYMENT').length, rate, warnings: parsed.warnings },

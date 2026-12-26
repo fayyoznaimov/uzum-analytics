@@ -11,3 +11,4 @@ html[data-cost-hidden~="sku"] .cost-table :is(th,td):nth-child(1),html[data-cost
 .cost-photo{flex:0 0 auto;display:block;width:51px;height:68px;border-radius:8px;object-fit:cover;background:#EEF0F4}.cost-sku .cost-photo{width:48px;height:64px}.cost-sku-title{display:flex;align-items:center;gap:10px;min-width:0}.cost-sku-title>div{min-width:0}.cost-table .cost-1c{color:var(--violet);font-weight:600}
 .cost-sku td:first-child{padding-left:39px}.cost-sku td:first-child b{font-weight:600}
 @media(max-width:1000px){.cost-potential{grid-template-columns:repeat(2,1fr)}.cost-column-picker{width:min(520px,calc(100vw - 44px));grid-template-columns:repeat(2,1fr)}}
+.cost-bind{display:block;width:100%;max-width:112px;margin-top:5px;padding:3px 4px;border:1px solid var(--line);border-radius:6px;background:white;color:var(--muted);font:inherit;font-size:11px}

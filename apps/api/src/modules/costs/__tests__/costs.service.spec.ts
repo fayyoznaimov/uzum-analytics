@@ -119,3 +119,54 @@ describe('CostsService advertising rates', () => {
     ]);
   });
 });
+
+describe('CostsService: себестоимость от цены компании в $', () => {
+  const makePrisma = (skus: any[]) => {
+    const tx = {
+      sku: { update: vi.fn().mockResolvedValue({}) },
+      skuCost: { updateMany: vi.fn().mockResolvedValue({}), create: vi.fn().mockResolvedValue({}) },
+    };
+    const prisma = {
+      shop: { findFirst: vi.fn().mockResolvedValue({ id: 'shop' }) },
+      supplierEntry: { findMany: vi.fn().mockResolvedValue([
+        { type: 'PAYMENT', day: '2026-11-24', rate: 12_040, createdAt: new Date('2026-11-24T10:00:00Z') },
+        { type: 'PAYMENT', day: '2026-12-07', rate: 12_091, createdAt: new Date('2026-12-07T10:00:00Z') },
+      ]) },
+      supplierItem: { findMany: vi.fn().mockResolvedValue([{ code: 3, title: 'лицевой', priceUsd: 1.86 }, { code: 1002, title: 'халат', priceUsd: 11.5 }]) },
+      sku: { findMany: vi.fn().mockResolvedValue(skus) },
+      $transaction: vi.fn().mockImplementation(async (run: any) => run(tx)),
+    } as any;
+    return { prisma, tx };
+  };
+
+  it('после новой оплаты переписывает только разошедшиеся суммы и переносит упаковку и доп. расходы', async () => {
+    const { prisma, tx } = makePrisma([
+      { id: 'a', sellerSku: 'A', supplierItemCode: 3, costs: [{ amount: 23_000, packagingCost: 500, warehouseLogisticsCost: 876, additionalCost: 100 }] },
+      { id: 'b', sellerSku: 'B', supplierItemCode: 1002, costs: [{ amount: 139_047, packagingCost: 0, warehouseLogisticsCost: 0, additionalCost: 0 }] },
+    ]);
+
+    const result = await new CostsService(prisma).applyBoundCosts();
+
+    expect(result).toMatchObject({ rate: 12_091, day: '2026-12-07', bound: 2, changes: [{ skuId: 'a', sellerSku: 'A', code: 3, priceUsd: 1.86, from: 23_000, to: 22_489 }] });
+    expect(tx.skuCost.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.skuCost.create.mock.calls[0][0].data).toMatchObject({ skuId: 'a', amount: 22_489, packagingCost: 500, warehouseLogisticsCost: 876, additionalCost: 100, createdBy: 'usd-rate' });
+  });
+
+  it('сохранение: у привязанного SKU сумма берётся из цены в $ и курса, у ручного — присланная; неизвестный код не принимается', async () => {
+    const { prisma, tx } = makePrisma([{ id: 'bound', supplierItemCode: 3 }, { id: 'manual', supplierItemCode: null }, { id: 'fresh', supplierItemCode: null }, { id: 'unbind', supplierItemCode: 3 }]);
+    const service = new CostsService(prisma);
+
+    await service.saveBulk([
+      { skuId: 'bound', amount: 99_999, packagingCost: 300 },
+      { skuId: 'manual', amount: 50_000 },
+      { skuId: 'fresh', amount: 0, supplierItemCode: 1002 },
+      { skuId: 'unbind', amount: 21_000, supplierItemCode: null },
+    ]);
+
+    expect(tx.skuCost.create.mock.calls.map(([call]: any) => [call.data.skuId, call.data.amount, call.data.packagingCost])).toEqual([
+      ['bound', 22_489, 300], ['manual', 50_000, 0], ['fresh', 139_047, 0], ['unbind', 21_000, 0],
+    ]);
+    expect(tx.sku.update.mock.calls.map(([call]: any) => [call.where.id, call.data.supplierItemCode])).toEqual([['fresh', 1002], ['unbind', null]]);
+    await expect(service.saveBulk([{ skuId: 'manual', amount: 1, supplierItemCode: 77 }])).rejects.toThrow('77');
+  });
+});
